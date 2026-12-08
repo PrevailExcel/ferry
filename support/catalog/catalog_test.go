@@ -167,3 +167,17 @@ func TestEscapeModulePathAndInstall(t *testing.T) {
 		t.Fatalf("go install = %q", got)
 	}
 }
+func TestDetectPortedFromCargoDescription(t *testing.T) {
+	cargo := `[package]
+name = "laravel-passkeys-rust"
+version = "0.4.0"
+description = "Rust port of laravel/passkeys: same table, routes and JavaScript client"
+
+[dependencies]
+laravel-rust = { version = "0.2", features = ["database"] }
+`
+	repo, _ := ParseGitHubURL("mischasigtermans/laravel-passkeys-rust")
+	if got := DetectPortedFrom(repo, "", cargo, ""); got != "laravel/passkeys" {
+		t.Fatalf("got %q", got)
+	}
+}

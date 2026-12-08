@@ -73,7 +73,7 @@ func importRepository(ctx context.Context, repo catalog.Repository, source model
 	skills := fetchSkills(ctx, files)
 	kind := models.PackageKind
 
-	manifest, err := fetchManifest(ctx, files)
+	manifest, manifestText, err := fetchManifest(ctx, files)
 	if errors.Is(err, ErrNotLaravelPackage) && crate != "" {
 		manifest, err = catalog.Manifest{Language: catalog.Rust, Module: crate}, nil
 	}
@@ -121,7 +121,7 @@ func importRepository(ctx context.Context, repo catalog.Repository, source model
 
 	// A PHP origin or category set by hand stays unless the repository now
 	// names an origin itself...
-	if portedFrom := catalog.DetectPortedFrom(repo, deref(info.Description), readme); portedFrom != "" {
+	if portedFrom := catalog.DetectPortedFrom(repo, deref(info.Description), manifestText, readme); portedFrom != "" {
 		values["ported_from"] = portedFrom
 	}
 
@@ -315,24 +315,28 @@ func fetchGitHubRelease(ctx context.Context, repo catalog.Repository) release {
 	return release{Version: found.TagName, At: &found.PublishedAt}
 }
 
-func fetchManifest(ctx context.Context, files *repoFiles) (catalog.Manifest, error) {
+// fetchManifest finds the go.mod or Cargo.toml that makes a repository a
+// Laravel Go or Laravel Rust package. It also returns the file's text: a
+// Cargo.toml description such as "Rust port of laravel/passkeys" names the
+// PHP package as surely as a README does.
+func fetchManifest(ctx context.Context, files *repoFiles) (catalog.Manifest, string, error) {
 	if contents, ok, err := files.read(ctx, "go.mod"); err != nil {
-		return catalog.Manifest{}, err
+		return catalog.Manifest{}, "", err
 	} else if ok {
 		if manifest, found := catalog.ParseGoMod(contents); found {
-			return manifest, nil
+			return manifest, contents, nil
 		}
 	}
 
 	if contents, ok, err := files.read(ctx, "Cargo.toml"); err != nil {
-		return catalog.Manifest{}, err
+		return catalog.Manifest{}, "", err
 	} else if ok {
 		if manifest, found := catalog.ParseCargoToml(contents); found {
-			return manifest, nil
+			return manifest, contents, nil
 		}
 	}
 
-	return catalog.Manifest{}, ErrNotLaravelPackage
+	return catalog.Manifest{}, "", ErrNotLaravelPackage
 }
 
 // The README only feeds the "ported from" check, so a failure to read it
