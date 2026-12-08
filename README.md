@@ -1,0 +1,140 @@
+# Ferry
+
+Your Laravel packages. Across languages. [Ferry](https://ferrypkg.xyz) is the migration map from Laravel PHP to Laravel Go and Laravel Rust: look up any Composer package and see its ports in each language, whether each is official or a community port, the feature parity its author declares, and whether it's maintained. Packages built new for Laravel Go and Laravel Rust are listed too, clearly marked. Ferry finds new packages on its own.
+
+Built with Laravel Go, server-rendered with Go templates. No Node build step.
+
+Ferry is built for coding agents as much as for people: Laravel Go and Laravel Rust are written to be developed with agents, so Ferry gives them an MCP server, a JSON API, `llms.txt` and Markdown pages, and lists the agent skills packages ship.
+
+## How Ferry finds packages
+
+- **Submissions.** Anyone pastes a GitHub link on the home page. Ferry reads the repository's `go.mod` or `Cargo.toml` and lists it only if it depends on `go.laravel.com` or the `laravel-rust` crate. Applications are skipped (Laravel Go apps use the module name `app`; Laravel Rust apps set `publish = false`).
+- **crates.io, every hour.** Every published crate that depends on `laravel-rust`.
+- **GitHub, every hour.** Repositories tagged `laravel-go` or `laravel-go-package`, and, when `GITHUB_TOKEN` is set, every public `go.mod` that requires `go.laravel.com`.
+- **Daily sync.** Stars, descriptions, licences and latest versions are refreshed from GitHub, the Go module proxy and crates.io.
+
+- **Agent skills.** Every import reads the repository's `SKILL.md` files. Packages that ship skills are marked Agent-ready, and repositories of skills alone are listed as agent skills when they mention Laravel Go or Laravel Rust.
+
+## Lineage
+
+- **PHP originals.** Every PHP package has a page at `/php/{vendor}/{name}`, read from Packagist on demand and refreshed daily, showing its Go and Rust ports side by side, or a request button where there are none. Searching for a Composer name opens that page.
+- **Ports.** A package counts as a port when its `ferry.json` says so, or its description or README links to Packagist or says "port of vendor/package". Submitters can also name the PHP package, and you can set it by hand (below).
+- **Official or community.** A port is official when its GitHub owner is the PHP package's GitHub owner or Composer vendor. Ferry works this out itself; nobody can claim it.
+- **Parity.** Port authors declare how complete a port is in `ferry.json` at the repository root:
+
+  ```json
+  { "ports": "unicodeveloper/laravel-paystack", "parity": "partial", "missing": ["Split payments"] }
+  ```
+
+  `parity` is `complete`, `partial` or `early`. A malformed file is reported on the package page rather than failing the import.
+- **Maintenance.** Active (activity in the last 90 days), quiet (the last year), stale, or archived, from the latest push or release.
+
+## For agents
+
+| Interface | Address |
+| --- | --- |
+| MCP server (Streamable HTTP, no auth) | `POST /mcp` — tools: `search_packages`, `get_package`, `find_ports`, `plan_migration`, `list_categories`, `request_port` |
+| JSON API (120 requests a minute) | `GET /api/packages`, `GET /api/packages/{language}/{owner}/{name}`, `GET /api/ports?php_package=`, `GET /api/categories`, `POST /api/port-requests` |
+| Lineage API | `GET /api/php/{vendor}/{name}`, `GET /api/lineage` (the whole map), `POST /api/migration-plan` with `{"composer": <composer.json>, "target": "go"}` |
+| llms.txt | `/llms.txt`, `/llms-full.txt` |
+| Markdown pages | any package or `/php/…` URL with `?format=md`, or `Accept: text/markdown` |
+| Ferry skill | `/skills/ferry/SKILL.md` |
+
+Connect Claude Code with `claude mcp add --transport http ferry https://ferrypkg.xyz/mcp`. The `/agents` page has setup for Cursor, VS Code and Claude.
+
+## Running locally
+
+You need Go 1.27+ and PostgreSQL. (Laravel Go also supports MySQL: switch `postgres.Driver` to `mysql.Driver` from `go.laravel.com/db/mysql` in `bootstrap/app.go` and use a `mysql://` `DATABASE_URL`.)
+
+```sh
+cp .env.example .env
+go mod tidy
+go run . key:generate
+go run . migrate --seed      # creates the tables and the categories
+go run . ferry:import PrevailExcel/laravel-go-paystack
+go run .                      # http://localhost:8000
+```
+
+In a second terminal, run a queue worker so submissions get processed:
+
+```sh
+go run . queue:work
+```
+
+Run the tests with `go test ./...`. They need a PostgreSQL database at `DATABASE_URL`.
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `ferry:import <repo>...` | Lists GitHub repositories right away (URLs or `owner/name`) |
+| `ferry:discover` | Runs discovery now instead of waiting for the hour |
+| `ferry:hide <repo>` | Takes a package off the site; discovery won't re-list it |
+| `ferry:show <repo>` | Lists a hidden package again |
+| `ferry:ported-from <repo> <vendor/package>` | Records which PHP package a package ports |
+
+## Deploying to a VPS
+
+Ferry compiles to one binary. These steps assume Ubuntu with PostgreSQL and nginx installed (Ferry sits happily next to PHP apps), and DNS for `ferrypkg.xyz` pointing at the server. Ferry listens on `127.0.0.1:8010`, so it won't clash with PHP-FPM or other apps.
+
+**Once, on the server:**
+
+```sh
+adduser --system --group --home /var/www/html/ferry ferry
+mkdir -p /var/www/html/ferry/storage/{app,framework,logs}
+sudo -u postgres createuser -P ferry && sudo -u postgres createdb -O ferry ferry
+```
+
+Create `/var/www/html/ferry/.env` from `.env.example` with:
+
+```ini
+APP_ENV=production
+APP_DEBUG=false
+APP_URL=https://ferrypkg.xyz
+APP_KEY=            # from ./app key:generate --show
+DATABASE_URL=postgres://ferry:YOUR_DB_PASSWORD@127.0.0.1/ferry
+SERVER_PORT=8010
+GITHUB_TOKEN=       # a token with no scopes, from github.com/settings/tokens
+```
+
+Install the services, the scheduler and the nginx site:
+
+```sh
+cp deploy/ferry.service deploy/ferry-worker.service /etc/systemd/system/
+cp deploy/ferry.cron /etc/cron.d/ferry
+cp deploy/nginx.conf /etc/nginx/sites-available/ferrypkg.xyz
+ln -s /etc/nginx/sites-available/ferrypkg.xyz /etc/nginx/sites-enabled/
+systemctl daemon-reload
+systemctl enable --now ferry ferry-worker
+nginx -t && systemctl reload nginx
+certbot --nginx -d ferrypkg.xyz -d www.ferrypkg.xyz
+```
+
+Certbot adds HTTPS to the nginx site and renews it automatically.
+
+**Every deploy, from your machine:**
+
+```sh
+SERVER=root@your-vps-ip ./deploy/deploy.sh
+```
+
+It runs the tests, builds for Linux, uploads the binary and `public/`, migrates, refreshes the categories, and restarts the web server and the worker.
+
+**First launch:** after the first deploy, run `./app ferry:discover` on the server, and `./app ferry:import` for any packages you know about that discovery misses.
+
+## Search engines and AI answers
+
+- Every package and PHP page carries JSON-LD (SoftwareSourceCode with `isBasedOn` for ports, BreadcrumbList, ItemList, FAQPage) and shows the same questions and answers as "Quick answers" on the page.
+- `/robots.txt` names the AI crawlers (GPTBot, OAI-SearchBot, ClaudeBot, PerplexityBot and others) and points at `/sitemap.xml`, which lists every package and every PHP page with a port or a request.
+- Search results and PHP pages with no port and no requests are `noindex, follow`.
+- New packages are pushed to Bing and the other IndexNow engines as soon as they're listed. Set `INDEXNOW_KEY` to turn it on.
+- Package pages offer a README badge, `/badge/{language}/{owner}/{name}`, linking back to Ferry.
+- Set `SEARCH_INDEXING=false` on a staging copy to keep it out of search engines.
+
+## Sponsor
+
+Ferry is free and independent. If it saves you or your team time, [sponsor it on GitHub](https://github.com/sponsors/PrevailExcel). Sponsorship never changes how packages are ranked.
+
+## Licence
+
+MIT.

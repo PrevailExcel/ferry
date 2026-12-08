@@ -1,0 +1,147 @@
+{{template "layout" .}}
+
+{{define "content"}}
+<div class="wrap doc">
+    <header class="doc-head">
+        <p class="eyebrow">For AI agents</p>
+        <h1>Let your agent search Ferry.</h1>
+        <p class="lead">Laravel Go and Laravel Rust are built to be written with coding agents. Connect Ferry, and your agent looks for an existing package, or a port of the PHP package you know, before it writes its own.</p>
+    </header>
+
+    <section class="panel" id="mcp">
+        <h2>MCP server</h2>
+        <p>Ferry runs a public Model Context Protocol server over Streamable HTTP. It needs no account or key.</p>
+        <div class="code-line">
+            <code id="mcp-url">{{.Base}}/mcp</code>
+            <button class="copy" type="button" data-copy="mcp-url" aria-label="Copy MCP server URL">{{template "components.copy-icon"}}</button>
+        </div>
+
+        <h3>Claude Code</h3>
+        <div class="code-line">
+            <code id="setup-claude-code">claude mcp add --transport http ferry {{.Base}}/mcp</code>
+            <button class="copy" type="button" data-copy="setup-claude-code" aria-label="Copy Claude Code command">{{template "components.copy-icon"}}</button>
+        </div>
+
+        <h3>Claude</h3>
+        <p class="muted">In Claude's settings, open Connectors, choose to add a custom connector, and paste <code>{{.Base}}/mcp</code> as its URL.</p>
+
+        <h3>Cursor</h3>
+        <p class="muted">Add this to <code>.cursor/mcp.json</code> in your project, or to <code>~/.cursor/mcp.json</code> for every project:</p>
+<pre class="code-block" id="setup-cursor">{
+  "mcpServers": {
+    "ferry": { "url": "{{.Base}}/mcp" }
+  }
+}</pre>
+
+        <h3>VS Code</h3>
+        <p class="muted">Add this to <code>.vscode/mcp.json</code>:</p>
+<pre class="code-block" id="setup-vscode">{
+  "servers": {
+    "ferry": { "type": "http", "url": "{{.Base}}/mcp" }
+  }
+}</pre>
+
+        <h3>Any other client</h3>
+        <p class="muted">Point it at <code>{{.Base}}/mcp</code> as a remote HTTP server. Ferry answers each request with JSON and keeps no sessions.</p>
+    </section>
+
+    <section class="panel">
+        <h2>Tools your agent gets</h2>
+        <div class="table-box">
+            <table class="ports">
+                <thead><tr><th scope="col">Tool</th><th scope="col">What it does</th></tr></thead>
+                <tbody>
+                    <tr><td class="mono">search_packages</td><td>Finds packages and agent skills by keyword, framework, category, or whether they port a PHP package or ship skills.</td></tr>
+                    <tr><td class="mono">get_package</td><td>Returns one package's install command, latest version, the PHP package it ports, its port in the other framework, and its agent skills.</td></tr>
+                    <tr><td class="mono">find_ports</td><td>Shows a Composer package, such as spatie/laravel-permission, and its Go and Rust ports: official or community, declared parity and missing features, and maintenance.</td></tr>
+                    <tr><td class="mono">plan_migration</td><td>Maps a whole composer.json to Laravel Go or Laravel Rust in one call: the recommended port for each dependency, the alternatives, what's missing, and how much of the app is covered.</td></tr>
+                    <tr><td class="mono">list_categories</td><td>Lists the categories and how many packages each holds.</td></tr>
+                    <tr><td class="mono">request_port</td><td>Records that a PHP package is wanted, so package authors know what to port next.</td></tr>
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <section class="panel" id="skill">
+        <h2>The Ferry skill</h2>
+        <p>A skill that teaches your coding agent to check Ferry before it writes a package, and how to install what it finds. Add it to your Laravel Go or Laravel Rust app next to the framework's own skills:</p>
+        <div class="code-line">
+            <code id="install-skill">mkdir -p .agents/skills/ferry && curl -fsSL {{.Base}}/skills/ferry/SKILL.md -o .agents/skills/ferry/SKILL.md</code>
+            <button class="copy" type="button" data-copy="install-skill" aria-label="Copy skill install command">{{template "components.copy-icon"}}</button>
+        </div>
+        <p class="muted small"><a class="link-strong" href="/skills/ferry/SKILL.md">Read the skill</a></p>
+    </section>
+
+    <section class="panel" id="llms">
+        <h2>llms.txt and Markdown pages</h2>
+        <ul class="plain-list">
+            <li><a class="link-strong" href="/llms.txt">/llms.txt</a>: every listed package and skill, one line each, with its install command.</li>
+            <li><a class="link-strong" href="/llms-full.txt">/llms-full.txt</a>: every package's full details in one file.</li>
+            <li>Any package page as Markdown: add <code>?format=md</code> to its address, or send <code>Accept: text/markdown</code>.</li>
+        </ul>
+    </section>
+
+    <section class="panel" id="api">
+        <h2>JSON API</h2>
+        <p>Read-only, no key needed, 120 requests a minute.</p>
+        <div class="table-box">
+            <table class="ports">
+                <thead><tr><th scope="col">Request</th><th scope="col">Returns</th></tr></thead>
+                <tbody>
+                    <tr><td class="mono">GET /api/packages</td><td>Packages, 25 a page. Filters: <code>q</code>, <code>language</code> (go, rust), <code>kind</code> (package, skill), <code>origin</code> (ported, official, community, new), <code>category</code>, <code>agent_ready</code>, <code>sort</code> (stars, newest, name), <code>per_page</code>, <code>page</code>.</td></tr>
+                    <tr><td class="mono">GET /api/packages/{language}/{owner}/{name}</td><td>One package with its skills, and its ports in the other framework.</td></tr>
+                    <tr><td class="mono">GET /api/ports?php_package=vendor/name</td><td>The Go and Rust ports of a PHP package, and its port requests.</td></tr>
+                    <tr><td class="mono">GET /api/php/{vendor}/{name}</td><td>A PHP package's lineage: the original from Packagist and its ports in each language, official first, with parity and maintenance. Works for any Composer package.</td></tr>
+                    <tr><td class="mono">GET /api/lineage</td><td>The whole migration map: every PHP package with a port or a port request. Cache it and refresh daily.</td></tr>
+                    <tr><td class="mono">POST /api/migration-plan</td><td>Send <code>{"composer": &lt;composer.json&gt;, "target": "go"}</code> or <code>{"packages": [...]}</code>. Returns the recommended port for each dependency and the app's coverage.</td></tr>
+                    <tr><td class="mono">GET /api/categories</td><td>Categories with package counts.</td></tr>
+                    <tr><td class="mono">POST /api/port-requests</td><td>Requests a port. Send <code>{"php_package": "vendor/name"}</code>.</td></tr>
+                </tbody>
+            </table>
+        </div>
+        <div class="code-line">
+            <code id="api-example">curl "{{.Base}}/api/packages?q=paystack&language=go"</code>
+            <button class="copy" type="button" data-copy="api-example" aria-label="Copy example request">{{template "components.copy-icon"}}</button>
+        </div>
+    </section>
+
+    <section class="panel" id="migrate">
+        <h2>For migration tools</h2>
+        <p>Building an agent or CLI that moves Laravel PHP apps to Laravel Go or Laravel Rust? Ferry is the package map it needs. Send the app's composer.json and get back what to install for each dependency.</p>
+        <div class="code-line">
+            <code id="plan-example">curl -X POST {{.Base}}/api/migration-plan -H "Content-Type: application/json" -d "{\"target\":\"go\",\"composer\":$(cat composer.json)}"</code>
+            <button class="copy" type="button" data-copy="plan-example" aria-label="Copy example request">{{template "components.copy-icon"}}</button>
+        </div>
+        <p class="muted small">Ferry recommends maintained ports first, then official ones, then those declared feature complete, then by stars. Every port carries <code>origin</code>, <code>official</code>, <code>parity</code> and <code>maintenance</code>, so your tool can apply its own rules.</p>
+    </section>
+
+    <section class="panel" id="ferry-json">
+        <h2>Declare your port with ferry.json</h2>
+        <p>Ported a PHP package? Add <code>ferry.json</code> to the root of your repository so developers and their agents know what it ports and how complete it is.</p>
+<pre class="code-block">{
+  "ports": "unicodeveloper/laravel-paystack",
+  "parity": "partial",
+  "missing": ["Split payments", "Bulk transfers"]
+}</pre>
+        <ul class="plain-list">
+            <li><code>ports</code>: the Composer name of the PHP package. It overrides what Ferry reads from your README.</li>
+            <li><code>parity</code>: <code>complete</code>, <code>partial</code>, or <code>early</code>.</li>
+            <li><code>missing</code>: the features not ported yet, up to 30. A port with missing features can't be <code>complete</code>.</li>
+        </ul>
+        <p class="muted small">Ferry marks a port <strong>official</strong> on its own when its GitHub owner is the PHP package's GitHub owner or Composer vendor. Changes show up on the next daily sync, or submit the repository again to refresh it now.</p>
+    </section>
+
+    <section class="panel" id="publish">
+        <h2>Make your package agent-ready</h2>
+        <p>Ship skills with your package and Ferry marks it Agent-ready and lists each skill with its install command.</p>
+        <ol class="plain-list numbered">
+            <li>Add a folder per skill, such as <code>skills/payments/SKILL.md</code> or <code>.agents/skills/payments/SKILL.md</code>.</li>
+            <li>Start each <code>SKILL.md</code> with front matter naming the skill and saying when to use it: <code>name:</code> and <code>description:</code> between <code>---</code> lines.</li>
+            <li>Say in the skill which framework it's for (Laravel Go or Laravel Rust) and show working code.</li>
+            <li>Push. Ferry picks up the skills on its next daily sync, or <a class="link-strong" href="{{route "home"}}#submit">submit the repository</a> to list it now.</li>
+        </ol>
+        <p class="muted small">A repository of skills alone, with no package, is listed as an agent skill when its skills mention Laravel Go or Laravel Rust. Tag it <code>laravel-go-skills</code> or <code>laravel-rust-skills</code> on GitHub and Ferry finds it on its own.</p>
+    </section>
+</div>
+<script src="/js/copy.js" defer></script>
+{{end}}

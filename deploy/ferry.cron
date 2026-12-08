@@ -1,0 +1,2 @@
+# Runs Ferry's scheduler every minute: hourly discovery, daily sync.
+* * * * * ferry cd /var/www/html/ferry && ./app schedule:run >> /dev/null 2>&1

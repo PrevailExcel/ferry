@@ -1,0 +1,49 @@
+package routes
+
+import (
+	"net/http"
+
+	"go.laravel.com/config"
+	"go.laravel.com/middleware"
+	"go.laravel.com/routing"
+	"go.laravel.com/web"
+
+	"app/handlers/agents"
+	"app/handlers/badge"
+	"app/handlers/home"
+	"app/handlers/packages"
+	"app/handlers/php"
+	"app/handlers/portrequests"
+	"app/handlers/sitemap"
+)
+
+func Web(route *routing.Router, cfg *config.Config) {
+	route.Get("/", home.Show).Name("home")
+
+	route.Get("/packages", packages.Index).Name("packages.index")
+	route.Get("/packages/{language}/{owner}/{name}", packages.Show).Name("packages.show")
+	route.Post("/packages", packages.Store).Name("packages.store").
+		Middleware(middleware.ThrottlePerHour(10).WithBucket("submissions"))
+
+	// A PHP package Ferry hasn't seen is read from Packagist, so lookups are
+	// throttled.
+	route.Get("/php", php.Index).Name("php.index")
+	route.Get("/php/{vendor}/{name}", php.Show).Name("php.show").
+		Middleware(middleware.ThrottlePerMinute(60).WithBucket("php"))
+
+	route.Post("/port-requests", portrequests.Store).Name("port-requests.store").
+		Middleware(middleware.ThrottlePerHour(20).WithBucket("port-requests"))
+
+	route.Get("/sitemap.xml", sitemap.Show)
+	route.Get("/robots.txt", sitemap.Robots)
+	route.Get("/badge/{language}/{owner}/{name}", badge.Show).Name("badge")
+	route.Get("/indexnow.txt", sitemap.IndexNowKey)
+
+	route.Get("/agents", agents.Show).Name("agents")
+	route.Get("/llms.txt", agents.LLMs)
+	route.Get("/llms-full.txt", agents.LLMsFull)
+
+	route.Fallback(func(*web.Request) *web.Response {
+		return web.Abort(http.StatusNotFound)
+	})
+}

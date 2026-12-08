@@ -1,0 +1,57 @@
+{{template "layout" .}}
+
+{{define "content"}}
+<div class="wrap section">
+    <p class="eyebrow">The migration map</p>
+    <h1>PHP packages, across languages</h1>
+    <p class="lead">Every Laravel PHP package with a Laravel Go or Laravel Rust port, and the ports developers are waiting for. Looking for one that isn't here? Open <code>/php/vendor/package</code> for any package on Packagist.</p>
+
+    <form class="hero-search" method="GET" action="{{route "packages.index"}}" role="search">
+        <label class="sr-only" for="q">PHP package</label>
+        <div class="search-field">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#6B7686" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <input id="q" name="q" type="search" placeholder="vendor/package, e.g. barryvdh/laravel-dompdf" required>
+        </div>
+        <button class="button button-accent" type="submit">Look up</button>
+    </form>
+
+    {{if .Ported}}
+    <div class="table-box">
+        <table class="ports">
+            <thead>
+                <tr><th scope="col">PHP original</th><th scope="col">Laravel Go</th><th scope="col">Laravel Rust</th></tr>
+            </thead>
+            <tbody>
+                {{range .Ported}}
+                <tr>
+                    <td><a class="mono php-link" href="/php/{{.PhpPackage}}">{{.PhpPackage}}</a></td>
+                    <td>{{template "lineage-cell" .Go}}</td>
+                    <td>{{template "lineage-cell" .Rust}}</td>
+                </tr>
+                {{end}}
+            </tbody>
+        </table>
+    </div>
+    {{else}}
+    <p class="empty">No ports listed yet.</p>
+    {{end}}
+
+    {{if .Wanted}}
+    <section class="section">
+        <h2>Waiting for a port</h2>
+        <p class="muted">PHP packages developers asked Ferry for, with no Go or Rust port yet.</p>
+        <div class="pills">
+            {{range .Wanted}}<a class="pill mono" href="/php/{{.PhpPackage}}">{{.PhpPackage}} <span class="muted">{{.Requests}}</span></a>{{end}}
+        </div>
+    </section>
+    {{end}}
+</div>
+{{end}}
+
+{{define "lineage-cell"}}
+{{range .}}
+<a class="port" href="{{.Path}}"><span>{{.RepoOwner}}/{{.RepoName}}</span>{{if .Official}}<span class="badge badge-official">Official</span>{{end}}</a>
+{{else}}
+<span class="port port-missing"><span>Not ported yet</span></span>
+{{end}}
+{{end}}

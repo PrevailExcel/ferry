@@ -1,0 +1,180 @@
+{{template "layout" .}}
+
+{{define "content"}}
+{{$p := .Package}}
+<div class="wrap show">
+    <div class="show-main">
+        <nav class="crumbs muted small" aria-label="Breadcrumb">
+            <a href="{{route "packages.index" "language" $p.Language}}">{{$p.LanguageName}}</a>
+            {{with $p.Category}}<span aria-hidden="true">/</span><a href="{{route "packages.index" "category" .Slug}}">{{.Name}}</a>{{end}}
+            <span aria-hidden="true">/</span><span>{{$p.RepoName}}</span>
+        </nav>
+
+        <div class="show-head">
+            <div class="tags">
+                <span class="badge {{if $p.IsGo}}badge-go{{else}}badge-rust{{end}} badge-lg">{{$p.LanguageName}}</span>
+                {{if $p.IsSkill}}<span class="badge badge-skill badge-lg">Agent skill</span>{{else if $p.IsAgentReady}}<span class="badge badge-agent badge-lg">Agent-ready</span>{{end}}
+                {{if $p.PortedFrom}}{{template "components.lineage" $p}}{{else if not $p.IsSkill}}<span class="badge badge-new">Built new</span>{{end}}
+                {{with $p.Category}}<span class="tag">{{.Name}}</span>{{end}}
+                {{if $p.Archived}}<span class="tag tag-warn">Archived</span>{{end}}
+            </div>
+            <h1>{{$p.RepoName}}</h1>
+            {{with $p.Description}}<p class="lead">{{.}}</p>{{end}}
+        </div>
+
+        {{if not $p.IsSkill}}
+        <section class="panel">
+            <h2>Install</h2>
+            <p class="step">{{if $p.IsGo}}Add the module{{else}}Add the crate{{end}}</p>
+            <div class="code-line">
+                <code id="install">{{$p.InstallCommand}}</code>
+                <button class="copy" type="button" data-copy="install" aria-label="Copy install command">{{template "components.copy-icon"}}</button>
+            </div>
+            <p class="step muted">{{if $p.IsGo}}If it's a Laravel package, its README shows the line to add to <code>Packages</code> in bootstrap/app.go.{{else}}Its README shows how to register it with your Laravel Rust app.{{end}}</p>
+        </section>
+        {{end}}
+
+        {{if $p.Skills}}
+        <section class="panel" id="skills">
+            <h2>{{if $p.IsSkill}}Skills in this repository{{else}}Agent skills included{{end}}</h2>
+            <p class="muted">{{if $p.IsSkill}}Copy a skill into your app's <code>.agents/skills</code> folder, next to the framework's own skills, and your coding agent loads it when the task matches.{{else}}This package ships skills that teach coding agents to use it. Copy them into your app's <code>.agents/skills</code> folder.{{end}}</p>
+            <ul class="skills">
+                {{range $i, $skill := $p.Skills}}
+                <li class="skill">
+                    <div class="skill-head">
+                        <span class="skill-name">{{$skill.Name}}</span>
+                        <a class="small link-strong" href="{{$p.SkillURL $skill}}">View SKILL.md</a>
+                    </div>
+                    {{with $skill.Description}}<p class="card-text">{{.}}</p>{{end}}
+                    <div class="code-line code-line-small">
+                        <code id="skill-{{$i}}">{{$p.SkillInstallCommand $skill}}</code>
+                        <button class="copy" type="button" data-copy="skill-{{$i}}" aria-label="Copy skill install command">{{template "components.copy-icon"}}</button>
+                    </div>
+                </li>
+                {{end}}
+            </ul>
+        </section>
+        {{end}}
+
+        {{if not $p.IsSkill}}
+        <section class="panel" id="lineage">
+            <h2>Lineage</h2>
+            {{with $p.PortedFrom}}
+            <p class="muted">{{if $p.Official}}An official port, published by the maintainers of <a class="link-strong" href="/php/{{.}}">{{.}}</a>.{{else}}A community port of <a class="link-strong" href="/php/{{.}}">{{.}}</a>, not published by its maintainers.{{end}}</p>
+            {{else}}
+            <p class="muted">Built new for {{$p.LanguageName}}, not a port of a PHP package.</p>
+            {{end}}
+            <div class="langs">
+                {{with $p.PortedFrom}}
+                <a class="lang-box" href="/php/{{.}}">
+                    <span class="lang-label">PHP original</span>
+                    <span class="mono">{{.}}</span>
+                </a>
+                {{else}}
+                <div class="lang-box">
+                    <span class="lang-label">PHP original</span>
+                    <span class="muted">Built new for {{$p.LanguageName}}</span>
+                </div>
+                {{end}}
+                <div class="lang-box lang-current">
+                    <span class="lang-label">{{$p.LanguageName}} · you are here</span>
+                    <span class="mono">{{$p.RepoOwner}}/{{$p.RepoName}}</span>
+                </div>
+                {{range .Siblings}}
+                <a class="lang-box" href="{{route "packages.show" "language" .Language "owner" .RepoOwner "name" .RepoName}}">
+                    <span class="lang-label">{{.LanguageName}}</span>
+                    <span class="mono">{{.RepoOwner}}/{{.RepoName}}</span>
+                </a>
+                {{end}}
+                {{if and $p.PortedFrom (not .Siblings)}}
+                <a class="lang-box lang-missing" href="/php/{{$p.PortedFrom}}">
+                    <span class="lang-label">{{if $p.IsGo}}Laravel Rust{{else}}Laravel Go{{end}}</span>
+                    <span>Not ported yet. Request it or port it.</span>
+                </a>
+                {{end}}
+            </div>
+
+            {{if $p.PortedFrom}}
+            <div class="parity">
+                <div class="parity-head">
+                    <span class="parity-level parity-{{$p.ParityLevel | default "unknown"}}">{{$p.ParityLabel}}</span>
+                    {{if $p.ParityLevel}}<span class="small muted">Declared by the author in ferry.json</span>{{end}}
+                </div>
+                {{with $p.MissingList}}
+                <p class="step">Not ported yet</p>
+                <ul class="missing">{{range .}}<li>{{.}}</li>{{end}}</ul>
+                {{end}}
+                {{if not $p.ParityLevel}}
+                {{with $p.ManifestError}}<p class="small field-error">ferry.json couldn't be read: {{.}}</p>{{else}}<p class="small muted">Maintainers: add a <a class="link-strong" href="{{route "agents"}}#ferry-json">ferry.json</a> to say how complete the port is.</p>{{end}}
+                {{end}}
+            </div>
+            {{end}}
+        </section>
+        {{end}}
+
+        {{template "components.answers" .Answers}}
+
+        <section class="panel" id="badge">
+            <h2>Badge for your README</h2>
+            <p class="muted">Maintain this package? Show where it's listed. The badge says what it is and links to this page.</p>
+            <p><img src="/badge/{{$p.Language}}/{{$p.RepoOwner}}/{{$p.RepoName}}" alt="Ferry badge" height="20"></p>
+            <div class="code-line code-line-small">
+                <code id="badge-markdown">{{.Badge}}</code>
+                <button class="copy" type="button" data-copy="badge-markdown" aria-label="Copy badge Markdown">{{template "components.copy-icon"}}</button>
+            </div>
+        </section>
+
+        <section class="panel">
+            <h2>For your agent</h2>
+            <p class="muted">Agents can read this page as Markdown, or look it up through Ferry's MCP server with <code>get_package</code>.</p>
+            <div class="actions">
+                <a class="link-strong" href="{{$p.Path}}?format=md">This page as Markdown</a>
+                <a class="link-strong" href="{{route "agents"}}">Connect your agent to Ferry</a>
+            </div>
+        </section>
+
+        <section class="panel">
+            <h2>README</h2>
+            <p class="muted">The README, examples, and API documentation live with the code.</p>
+            <div class="actions">
+                <a class="link-strong" href="{{$p.RepoURL}}#readme">Read the README on GitHub</a>
+                {{if not $p.IsSkill}}<a class="link-strong" href="{{$p.DocsURL}}">API docs on {{$p.DocsSite}}</a>{{end}}
+            </div>
+        </section>
+    </div>
+
+    <aside class="show-side">
+        <div class="panel side-panel">
+            <a class="button button-dark button-block" href="{{$p.RepoURL}}">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 19c-4 1.5-4-2-6-2.5m12 5v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1.1-.3-3.5 1.3a12 12 0 0 0-6.2 0C6.5 2.8 5.4 3.1 5.4 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21"/></svg>
+                View on GitHub
+            </a>
+            {{if not $p.IsSkill}}<a class="button button-outline button-block" href="{{$p.RegistryURL}}">{{if $p.IsGo}}Docs on pkg.go.dev{{else}}View on crates.io{{end}}</a>{{end}}
+            <dl class="facts">
+                <dt>Author</dt><dd>{{$p.RepoOwner}}</dd>
+                <dt>Latest</dt><dd class="mono">{{$p.LatestVersion | default "No release yet"}}</dd>
+                {{with $p.ReleasedAt}}<dt>Released</dt><dd>{{forHumans .}}</dd>{{end}}
+                <dt>Maintenance</dt><dd><span class="dot dot-{{$p.Maintenance.Status}}" aria-hidden="true"></span>{{$p.Maintenance.Label}}</dd>
+                {{with $p.Maintenance.Since}}<dt>Last activity</dt><dd>{{forHumans .}}</dd>{{end}}
+                <dt>Open issues</dt><dd>{{$p.OpenIssues}}</dd>
+                <dt>Stars</dt><dd>{{$p.Stars}}</dd>
+                <dt>License</dt><dd>{{$p.License | default "Not stated"}}</dd>
+                {{if $p.Skills}}<dt>Skills</dt><dd><a class="link-strong" href="#skills">{{len $p.Skills}}</a></dd>{{end}}
+                {{if not $p.IsSkill}}<dt>{{if $p.IsGo}}Module{{else}}Crate{{end}}</dt><dd class="mono break">{{$p.Module}}</dd>{{end}}
+            </dl>
+        </div>
+
+        {{if .Related}}
+        <div class="panel side-panel">
+            <h2 class="side-title">More in {{with $p.Category}}{{.Name}}{{end}}</h2>
+            <ul class="related">
+                {{range .Related}}
+                <li><a href="{{route "packages.show" "language" .Language "owner" .RepoOwner "name" .RepoName}}">{{.RepoName}}</a> {{template "components.badge" .}}</li>
+                {{end}}
+            </ul>
+        </div>
+        {{end}}
+    </aside>
+</div>
+<script src="/js/copy.js" defer></script>
+{{end}}

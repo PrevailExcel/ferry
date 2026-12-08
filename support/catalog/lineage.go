@@ -1,0 +1,165 @@
+package catalog
+
+import (
+	"encoding/json"
+	"fmt"
+	"regexp"
+	"strings"
+	"time"
+)
+
+var composerName = regexp.MustCompile(`^[a-z0-9]([_.-]?[a-z0-9]+)*/[a-z0-9](([_.]|-{1,2})?[a-z0-9]+)*$`)
+
+// NormalizeComposerName lower-cases a PHP package's Composer name, accepting
+// a Packagist URL too, and reports whether it's well formed.
+func NormalizeComposerName(name string) (string, bool) {
+	name = strings.ToLower(strings.TrimSpace(name))
+	for _, prefix := range []string{"https://packagist.org/packages/", "http://packagist.org/packages/", "packagist.org/packages/"} {
+		name = strings.TrimPrefix(name, prefix)
+	}
+	name = strings.TrimSuffix(strings.TrimSuffix(name, "/"), ".json")
+
+	return name, composerName.MatchString(name)
+}
+
+// ComposerVendor is the part of a Composer name before the slash.
+func ComposerVendor(name string) string {
+	vendor, _, _ := strings.Cut(name, "/")
+
+	return vendor
+}
+
+// IsOfficialPort reports whether a port comes from the people behind the PHP
+// package: the port's GitHub owner is the PHP package's GitHub owner, or its
+// Composer vendor.
+func IsOfficialPort(phpPackage, phpRepoOwner, portOwner string) bool {
+	portOwner = strings.ToLower(portOwner)
+	if portOwner == "" {
+		return false
+	}
+	if phpRepoOwner != "" && strings.EqualFold(phpRepoOwner, portOwner) {
+		return true
+	}
+
+	return strings.EqualFold(ComposerVendor(phpPackage), portOwner)
+}
+
+// Maintenance summarises how actively a repository is looked after.
+type Maintenance struct {
+	Status string
+	Label  string
+	Since  *time.Time
+}
+
+// Maintenance statuses, from best to worst.
+const (
+	Active   = "active"
+	Quiet    = "quiet"
+	Stale    = "stale"
+	Archived = "archived"
+	Unknown  = "unknown"
+)
+
+// AssessMaintenance rates a repository by its latest push or release:
+// active within 90 days, quiet within a year, stale after that.
+func AssessMaintenance(now time.Time, pushedAt, releasedAt *time.Time, archived bool) Maintenance {
+	latest := pushedAt
+	if releasedAt != nil && (latest == nil || releasedAt.After(*latest)) {
+		latest = releasedAt
+	}
+
+	switch {
+	case archived:
+		return Maintenance{Status: Archived, Label: "Archived", Since: latest}
+	case latest == nil || latest.IsZero():
+		return Maintenance{Status: Unknown, Label: "No activity data"}
+	}
+
+	age := now.Sub(*latest)
+	switch {
+	case age <= 90*24*time.Hour:
+		return Maintenance{Status: Active, Label: "Active", Since: latest}
+	case age <= 365*24*time.Hour:
+		return Maintenance{Status: Quiet, Label: "Quiet", Since: latest}
+	default:
+		return Maintenance{Status: Stale, Label: "Stale", Since: latest}
+	}
+}
+
+// Parity levels a port's author can declare.
+const (
+	ParityComplete = "complete"
+	ParityPartial  = "partial"
+	ParityEarly    = "early"
+)
+
+// ParityLabel is the wording Ferry shows for a parity level.
+func ParityLabel(parity string) string {
+	switch parity {
+	case ParityComplete:
+		return "Feature complete"
+	case ParityPartial:
+		return "Partial parity"
+	case ParityEarly:
+		return "Early port"
+	default:
+		return "Parity not declared"
+	}
+}
+
+// FerryManifest is the optional ferry.json a port's author adds to the root
+// of the repository to state what it ports and how complete it is.
+type FerryManifest struct {
+	Ports   string   `json:"ports"`
+	Parity  string   `json:"parity"`
+	Missing []string `json:"missing"`
+}
+
+const (
+	maxMissing       = 30
+	maxMissingLength = 200
+)
+
+// ParseFerryManifest reads ferry.json. Anything malformed is an error, so
+// authors can see why their declaration isn't shown.
+func ParseFerryManifest(contents string) (FerryManifest, error) {
+	var raw FerryManifest
+	if err := json.Unmarshal([]byte(contents), &raw); err != nil {
+		return FerryManifest{}, fmt.Errorf("ferry.json isn't valid JSON: %w", err)
+	}
+
+	m := FerryManifest{}
+	if raw.Ports != "" {
+		name, ok := NormalizeComposerName(raw.Ports)
+		if !ok {
+			return FerryManifest{}, fmt.Errorf("ferry.json: %q isn't a Composer package name", raw.Ports)
+		}
+		m.Ports = name
+	}
+
+	switch parity := strings.ToLower(strings.TrimSpace(raw.Parity)); parity {
+	case "", ParityComplete, ParityPartial, ParityEarly:
+		m.Parity = parity
+	default:
+		return FerryManifest{}, fmt.Errorf("ferry.json: parity must be complete, partial, or early, not %q", raw.Parity)
+	}
+
+	for _, item := range raw.Missing {
+		item = strings.Join(strings.Fields(item), " ")
+		if item == "" {
+			continue
+		}
+		if r := []rune(item); len(r) > maxMissingLength {
+			item = string(r[:maxMissingLength])
+		}
+		m.Missing = append(m.Missing, item)
+		if len(m.Missing) == maxMissing {
+			break
+		}
+	}
+	if len(m.Missing) > 0 && m.Parity == ParityComplete {
+		return FerryManifest{}, fmt.Errorf("ferry.json: a port with missing features can't declare complete parity")
+	}
+
+	return m, nil
+}

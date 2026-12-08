@@ -1,0 +1,120 @@
+package catalog
+
+import (
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestNormalizeComposerName(t *testing.T) {
+	good := map[string]string{
+		"spatie/laravel-permission":                         "spatie/laravel-permission",
+		"  Spatie/Laravel-Permission ":                      "spatie/laravel-permission",
+		"https://packagist.org/packages/laravel/horizon":    "laravel/horizon",
+		"unicodeveloper/laravel-paystack":                   "unicodeveloper/laravel-paystack",
+		"barryvdh/laravel-dompdf":                           "barryvdh/laravel-dompdf",
+		"php-http/guzzle7-adapter":                          "php-http/guzzle7-adapter",
+		"symfony/polyfill-php80":                            "symfony/polyfill-php80",
+		"laravel/framework":                                 "laravel/framework",
+		"packagist.org/packages/spatie/laravel-backup.json": "spatie/laravel-backup",
+	}
+	for in, want := range good {
+		got, ok := NormalizeComposerName(in)
+		if !ok || got != want {
+			t.Errorf("%q: got %q %v, want %q", in, got, ok, want)
+		}
+	}
+
+	for _, bad := range []string{"", "laravel", "not a package", "a/b/c", "-x/y", "x/y-", "vendor/"} {
+		if _, ok := NormalizeComposerName(bad); ok {
+			t.Errorf("%q should be rejected", bad)
+		}
+	}
+}
+
+func TestIsOfficialPort(t *testing.T) {
+	cases := []struct {
+		php, phpOwner, portOwner string
+		want                     bool
+	}{
+		{"spatie/laravel-permission", "spatie", "spatie", true},
+		{"spatie/laravel-permission", "", "Spatie", true},
+		{"unicodeveloper/laravel-paystack", "unicodeveloper", "prevailexcel", false},
+		{"laravel/horizon", "laravel", "someone", false},
+		{"lettermint/lettermint-laravel", "lettermint", "lettermint", true},
+		{"vendorx/pkg", "different-org", "different-org", true},
+		{"spatie/x", "spatie", "", false},
+	}
+	for _, tc := range cases {
+		if got := IsOfficialPort(tc.php, tc.phpOwner, tc.portOwner); got != tc.want {
+			t.Errorf("%s by %s (php owner %q): got %v", tc.php, tc.portOwner, tc.phpOwner, got)
+		}
+	}
+}
+
+func TestAssessMaintenance(t *testing.T) {
+	now := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
+	ago := func(days int) *time.Time {
+		t := now.Add(-time.Duration(days) * 24 * time.Hour)
+		return &t
+	}
+
+	cases := []struct {
+		name     string
+		pushed   *time.Time
+		released *time.Time
+		archived bool
+		want     string
+	}{
+		{"recent push", ago(3), nil, false, Active},
+		{"recent release wins", ago(400), ago(10), false, Active},
+		{"quiet", ago(200), nil, false, Quiet},
+		{"stale", ago(500), ago(600), false, Stale},
+		{"archived", ago(1), nil, true, Archived},
+		{"no data", nil, nil, false, Unknown},
+	}
+	for _, tc := range cases {
+		if got := AssessMaintenance(now, tc.pushed, tc.released, tc.archived); got.Status != tc.want {
+			t.Errorf("%s: got %s", tc.name, got.Status)
+		}
+	}
+}
+
+func TestParseFerryManifest(t *testing.T) {
+	m, err := ParseFerryManifest(`{"ports":"Unicodeveloper/Laravel-Paystack","parity":"Partial","missing":["Split payments", "  Bulk   transfers ", ""]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := FerryManifest{Ports: "unicodeveloper/laravel-paystack", Parity: "partial", Missing: []string{"Split payments", "Bulk transfers"}}
+	if !reflect.DeepEqual(m, want) {
+		t.Fatalf("got %+v", m)
+	}
+
+	if m, err := ParseFerryManifest(`{}`); err != nil || m.Ports != "" || m.Parity != "" {
+		t.Fatalf("empty manifest: %+v %v", m, err)
+	}
+
+	bad := []string{
+		`not json`,
+		`{"ports":"not a package"}`,
+		`{"parity":"mostly"}`,
+		`{"parity":"complete","missing":["Webhooks"]}`,
+	}
+	for _, contents := range bad {
+		if _, err := ParseFerryManifest(contents); err == nil {
+			t.Errorf("%s should be rejected", contents)
+		}
+	}
+
+	long := `{"missing":["` + strings.Repeat("x", 500) + `"]}`
+	if m, _ := ParseFerryManifest(long); len(m.Missing[0]) != 200 {
+		t.Fatalf("long item = %d", len(m.Missing[0]))
+	}
+}
+
+func TestParityLabel(t *testing.T) {
+	if ParityLabel(ParityComplete) != "Feature complete" || ParityLabel("") != "Parity not declared" {
+		t.Fatal("labels")
+	}
+}

@@ -1,0 +1,9 @@
+{{if .}}<section class="panel answers" aria-labelledby="answers-title">
+    <h2 id="answers-title">Quick answers</h2>
+    <dl class="answer-list">
+        {{range .}}<div class="answer">
+            <dt>{{.Question}}</dt>
+            <dd>{{.Answer}}</dd>
+        </div>{{end}}
+    </dl>
+</section>{{end}}

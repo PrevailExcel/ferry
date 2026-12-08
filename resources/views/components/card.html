@@ -1,0 +1,9 @@
+<a class="card" href="{{route "packages.show" "language" .Language "owner" .RepoOwner "name" .RepoName}}">
+    <div class="card-top">
+        <span class="badges">{{template "components.badge" .}}{{template "components.lineage" .}}</span>
+        {{with .Category}}<span class="muted small">{{.Name}}</span>{{end}}
+    </div>
+    <span class="card-title">{{.RepoName}}</span>
+    {{with .Description}}<span class="card-text">{{limit . 140}}</span>{{end}}
+    <span class="muted small">{{.RepoOwner}}{{with .PortedFrom}} · port of {{.}}{{end}}</span>
+</a>

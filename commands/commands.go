@@ -1,0 +1,177 @@
+package commands
+
+import (
+	"context"
+	"fmt"
+
+	laravel "go.laravel.com"
+	"go.laravel.com/console"
+	"go.laravel.com/db"
+	"go.laravel.com/model"
+	"go.laravel.com/queue"
+
+	"app/actions"
+	"app/jobs"
+	"app/models"
+	"app/support/catalog"
+)
+
+var All = []laravel.Command{
+	&Import{},
+	&Discover{},
+	&Check{},
+	&Hide{},
+	&Show{},
+	&PortedFrom{},
+}
+
+// Import lists repositories right away, for seeding the directory by hand.
+type Import struct{}
+
+func (*Import) Name() string        { return "ferry:import" }
+func (*Import) Description() string { return "List GitHub repositories now" }
+
+func (*Import) Arguments() []laravel.Argument {
+	return []laravel.Argument{{Name: "REPOSITORY", Description: "GitHub URLs or owner/name", Required: true, Many: true}}
+}
+
+func (*Import) Run(ctx context.Context, c *console.Console) error {
+	for _, arg := range c.Args {
+		repo, ok := catalog.ParseGitHubURL(arg)
+		if !ok {
+			c.Errorf("%s isn't a GitHub repository.", arg)
+			continue
+		}
+
+		pkg, err := actions.ImportRepository(ctx, repo, models.Submitted)
+		if err != nil {
+			c.Errorf("%s: %v", repo.FullName(), err)
+			continue
+		}
+
+		c.Successf("Listed %s (%s).", pkg.Module, pkg.LanguageName())
+	}
+
+	return nil
+}
+
+// Discover runs the hourly discovery now.
+type Discover struct{}
+
+func (*Discover) Name() string { return "ferry:discover" }
+func (*Discover) Description() string {
+	return "Queue imports for new packages on crates.io and GitHub"
+}
+
+func (*Discover) Run(ctx context.Context, c *console.Console) error {
+	if err := queue.DispatchSync(ctx, jobs.DiscoverPackages{}); err != nil {
+		return err
+	}
+
+	c.Success("Discovery queued: one job for crates.io and one per GitHub search. The queue worker imports what they find over the next few minutes.")
+
+	return nil
+}
+
+// Hide takes a package off the site without deleting it, so discovery
+// doesn't list it again.
+type Hide struct{}
+
+func (*Hide) Name() string        { return "ferry:hide" }
+func (*Hide) Description() string { return "Hide a package from the directory" }
+
+func (*Hide) Arguments() []laravel.Argument {
+	return []laravel.Argument{{Name: "REPOSITORY", Description: "GitHub URL or owner/name", Required: true}}
+}
+
+func (*Hide) Run(ctx context.Context, c *console.Console) error {
+	return setStatus(ctx, c, models.Hidden)
+}
+
+// Show lists a hidden package again.
+type Show struct{}
+
+func (*Show) Name() string        { return "ferry:show" }
+func (*Show) Description() string { return "List a hidden package again" }
+
+func (*Show) Arguments() []laravel.Argument {
+	return []laravel.Argument{{Name: "REPOSITORY", Description: "GitHub URL or owner/name", Required: true}}
+}
+
+func (*Show) Run(ctx context.Context, c *console.Console) error {
+	return setStatus(ctx, c, models.Listed)
+}
+
+func setStatus(ctx context.Context, c *console.Console, status models.Status) error {
+	repo, ok := catalog.ParseGitHubURL(c.Args[0])
+	if !ok {
+		return fmt.Errorf("%s isn't a GitHub repository", c.Args[0])
+	}
+
+	updated, err := model.Query[models.Package]().
+		WhereEq("repo_owner", repo.Owner).
+		WhereEq("repo_name", repo.Name).
+		Update(ctx, db.Values{"status": status})
+	if err != nil {
+		return err
+	}
+	if updated == 0 {
+		return fmt.Errorf("Ferry doesn't list %s", repo.FullName())
+	}
+
+	c.Successf("%s is now %s.", repo.FullName(), status)
+
+	return nil
+}
+
+// PortedFrom records the PHP package a repository ports, for packages whose
+// README doesn't say.
+type PortedFrom struct{}
+
+func (*PortedFrom) Name() string        { return "ferry:ported-from" }
+func (*PortedFrom) Description() string { return "Set the PHP package a listed package ports" }
+
+func (*PortedFrom) Arguments() []laravel.Argument {
+	return []laravel.Argument{
+		{Name: "REPOSITORY", Description: "GitHub URL or owner/name", Required: true},
+		{Name: "PHP_PACKAGE", Description: "The Composer name, such as spatie/laravel-permission", Required: true},
+	}
+}
+
+func (*PortedFrom) Run(ctx context.Context, c *console.Console) error {
+	repo, ok := catalog.ParseGitHubURL(c.Args[0])
+	if !ok {
+		return fmt.Errorf("%s isn't a GitHub repository", c.Args[0])
+	}
+	php, ok := catalog.NormalizeComposerName(c.Args[1])
+	if !ok {
+		return fmt.Errorf("%s isn't a Composer package name", c.Args[1])
+	}
+
+	packages, err := model.Query[models.Package]().
+		WhereEq("repo_owner", repo.Owner).
+		WhereEq("repo_name", repo.Name).
+		Get(ctx)
+	if err != nil {
+		return err
+	}
+	if len(packages) == 0 {
+		return fmt.Errorf("Ferry doesn't list %s", repo.FullName())
+	}
+
+	for i := range packages {
+		if err := model.Update(ctx, &packages[i], db.Values{"ported_from": php}); err != nil {
+			return err
+		}
+		if err := actions.RefreshLineage(ctx, &packages[i]); err != nil {
+			return err
+		}
+		kind := "a community port"
+		if packages[i].Official {
+			kind = "an official port"
+		}
+		c.Successf("%s is now shown as %s of %s.", repo.FullName(), kind, php)
+	}
+
+	return nil
+}

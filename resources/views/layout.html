@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    {{head}}
+    <link rel="icon" href="/favicon.ico" sizes="32x32">
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+    <link rel="stylesheet" href="/css/ferry.css">
+</head>
+<body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="site-header">
+        <nav class="wrap nav">
+            <a class="brand" href="{{route "home"}}">
+                {{template "components.logo"}}
+                Ferry
+            </a>
+            {{block "nav" .}}
+            <div class="nav-links">
+                <a href="{{route "packages.index"}}">Browse</a>
+                <a href="{{route "packages.index" "language" "go"}}">Laravel Go</a>
+                <a href="{{route "packages.index" "language" "rust"}}">Laravel Rust</a>
+                <a href="{{route "php.index"}}">Migration map</a>
+                <a href="{{route "agents"}}">For agents</a>
+            </div>
+            {{end}}
+            <a class="button button-dark" href="{{route "home"}}#submit">Submit a package</a>
+        </nav>
+    </header>
+
+    {{with session "status"}}
+    <div class="wrap"><p class="flash" role="status">{{.}}</p></div>
+    {{end}}
+
+    <main id="main">
+        {{block "content" .}}{{end}}
+    </main>
+
+    <footer class="wrap site-footer">
+        <span>Ferry is a community directory, not affiliated with Laravel. Built with Laravel Go.</span>
+        <div class="footer-links">
+            <a href="{{route "home"}}#submit">Submit</a>
+            <a href="https://github.com/PrevailExcel/ferry">GitHub</a>
+            <a href="{{route "packages.index"}}">All packages</a>
+            <a href="{{route "agents"}}">MCP and API</a>
+            <a href="/llms.txt">llms.txt</a>
+            <a class="footer-sponsor" href="https://github.com/sponsors/PrevailExcel"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg>Sponsor Ferry</a>
+        </div>
+    </footer>
+</body>
+</html>

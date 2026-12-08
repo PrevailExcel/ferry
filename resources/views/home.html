@@ -1,0 +1,130 @@
+{{template "layout" .}}
+
+{{define "content"}}
+<section class="wrap hero">
+    <p class="eyebrow">The migration map for Laravel Go and Laravel Rust</p>
+    <h1>Your Laravel packages. Across languages.</h1>
+    <p class="lead">Type the PHP package you already use. Ferry shows its Laravel Go and Laravel Rust ports, who published them, how complete they are, and whether anyone still maintains them.</p>
+
+    <form class="hero-search" method="GET" action="{{route "packages.index"}}" role="search">
+        <label class="sr-only" for="q">Search packages</label>
+        <div class="search-field">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#6B7686" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <input id="q" name="q" type="search" placeholder="A PHP package like spatie/laravel-permission, or a keyword">
+        </div>
+        <fieldset class="segmented">
+            <legend class="sr-only">Language</legend>
+            <label><input type="radio" name="language" value="" checked><span>All</span></label>
+            <label><input type="radio" name="language" value="go"><span>Go</span></label>
+            <label><input type="radio" name="language" value="rust"><span>Rust</span></label>
+        </fieldset>
+        <button class="button button-accent" type="submit">Search</button>
+    </form>
+
+    {{if or .GoCount .RustCount}}
+    <p class="muted">{{.GoCount}} Laravel Go and {{.RustCount}} Laravel Rust packages listed</p>
+    {{end}}
+</section>
+
+{{if .Ports}}
+<section class="wrap section" id="ported">
+    <div class="section-head">
+        <div>
+            <h2>Ported from PHP</h2>
+            <p class="muted">The PHP package you know, and where it lives in Go and Rust. Official ports come first.</p>
+        </div>
+        <a class="link-strong" href="{{route "php.index"}}">See the full map</a>
+    </div>
+    <div class="table-box">
+        <table class="ports">
+            <thead>
+                <tr><th scope="col">PHP original</th><th scope="col">Laravel Go</th><th scope="col">Laravel Rust</th></tr>
+            </thead>
+            <tbody>
+                {{range .Ports}}
+                <tr>
+                    <td><a class="mono php-link" href="/php/{{.PhpPackage}}">{{.PhpPackage}}</a></td>
+                    <td>{{template "port-cell" (dict "Package" .Go "Language" "Go")}}</td>
+                    <td>{{template "port-cell" (dict "Package" .Rust "Language" "Rust")}}</td>
+                </tr>
+                {{end}}
+            </tbody>
+        </table>
+    </div>
+</section>
+{{end}}
+
+<section class="wrap section">
+    <h2>Recently added</h2>
+    {{if .Recent}}
+    <div class="grid">
+        {{range .Recent}}{{template "components.card" .}}{{end}}
+    </div>
+    {{else}}
+    <p class="empty">No packages yet. Be the first: submit yours below.</p>
+    {{end}}
+</section>
+
+{{if .Categories}}
+<section class="wrap section">
+    <h2>Browse by category</h2>
+    <div class="pills">
+        {{range .Categories}}
+        <a class="pill" href="{{route "packages.index" "category" .Slug}}">{{.Name}} <span class="muted">{{.PackagesCount}}</span></a>
+        {{end}}
+    </div>
+</section>
+{{end}}
+
+<section class="wrap section">
+    <div class="agents-band">
+        <div class="agents-copy">
+            <p class="eyebrow">Built for AI agents</p>
+            <h2>Your agent can search Ferry too.</h2>
+            <p class="muted">Laravel Go and Laravel Rust are written with AI agents in mind. Connect Ferry's MCP server and your agent checks for an existing package, or a port of the PHP one you know, before it writes its own.</p>
+            <div class="actions">
+                <a class="link-strong" href="{{route "agents"}}">Set up your agent</a>
+                <a class="link-strong" href="{{route "packages.index" "kind" "skill"}}">Browse agent skills</a>
+            </div>
+        </div>
+        <div class="agents-code">
+            <p class="step">Claude Code</p>
+            <div class="code-line">
+                <code id="mcp-command">claude mcp add --transport http ferry {{.Base}}/mcp</code>
+                <button class="copy" type="button" data-copy="mcp-command" aria-label="Copy command">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>
+                </button>
+            </div>
+            <p class="small muted">Cursor, VS Code and other MCP clients: <a class="link-strong" href="{{route "agents"}}">see the setup</a>.</p>
+        </div>
+    </div>
+</section>
+
+<section class="submit" id="submit">
+    <div class="wrap submit-inner">
+        <div class="submit-copy">
+            <h2>Built a package? List it in a minute.</h2>
+            <p>Paste the GitHub link. Ferry reads go.mod or Cargo.toml, checks it depends on Laravel Go or Laravel Rust, finds any agent skills it ships, and keeps the listing in sync with every new release. Repositories of agent skills for Laravel Go or Laravel Rust are welcome too.</p>
+        </div>
+        <form class="submit-form" method="POST" action="{{route "packages.store"}}">
+            {{csrfField}}
+            <label for="repository">GitHub repository</label>
+            <input id="repository" name="repository" type="text" inputmode="url" value="{{old "repository"}}" placeholder="https://github.com/you/your-package" required>
+            {{with error "repository"}}<p class="field-error">{{.}}</p>{{end}}
+            <label for="ported_from">Ports a PHP package? <span class="optional">Optional</span></label>
+            <input id="ported_from" name="ported_from" type="text" value="{{old "ported_from"}}" placeholder="vendor/package, e.g. spatie/laravel-permission">
+            {{with error "ported_from"}}<p class="field-error">{{.}}</p>{{end}}
+            <button class="button button-light" type="submit">Submit package</button>
+        </form>
+    </div>
+</section>
+<script src="/js/copy.js" defer></script>
+{{end}}
+
+{{define "port-cell"}}
+{{with .Package}}
+<a class="port" href="{{route "packages.show" "language" .Language "owner" .RepoOwner "name" .RepoName}}">{{template "components.badge" .}}<span>{{.RepoOwner}}/{{.RepoName}}</span>{{if .Official}}<span class="badge badge-official">Official</span>{{end}}</a>
+{{else}}
+<a class="port port-missing" href="#submit"><span class="badge badge-missing">{{.Language}}</span><span>Not ported yet. Port it?</span></a>
+{{end}}
+{{end}}

@@ -1,0 +1,98 @@
+{{template "layout" .}}
+
+{{define "content"}}
+{{$ports := .Ports}}
+<div class="wrap lineage">
+    <nav class="crumbs muted small" aria-label="Breadcrumb">
+        <a href="{{route "php.index"}}">PHP packages</a>
+        <span aria-hidden="true">/</span><span>{{.Name}}</span>
+    </nav>
+
+    <section class="original">
+        <div class="original-main">
+            <span class="badge badge-php badge-lg">PHP original</span>
+            <h1 class="mono">{{.Name}}</h1>
+            {{with $ports.Original}}
+            {{with .Description}}<p class="lead">{{.}}</p>{{end}}
+            {{if .Abandoned}}<p class="notice notice-warn">Abandoned on Packagist{{with .Replacement}}, in favour of <a class="link-strong" href="/php/{{.}}">{{.}}</a>{{end}}.</p>{{end}}
+            {{end}}
+            <p class="lineage-status">{{if and $ports.Go $ports.Rust}}Ported to Laravel Go and Laravel Rust.{{else if $ports.Go}}Ported to Laravel Go. No Laravel Rust port yet.{{else if $ports.Rust}}Ported to Laravel Rust. No Laravel Go port yet.{{else}}No Laravel Go or Laravel Rust port yet.{{end}}</p>
+        </div>
+        <div class="original-side">
+            {{with $ports.Original}}
+            <dl class="facts">
+                <dt>Downloads</dt><dd>{{.Downloads}}</dd>
+                <dt>Favourites</dt><dd>{{.Favers}}</dd>
+            </dl>
+            {{end}}
+            <div class="actions">
+                <a class="link-strong" href="https://packagist.org/packages/{{.Name}}">Packagist</a>
+                {{with $ports.Original}}{{with .Repository}}<a class="link-strong" href="{{.}}">Source</a>{{end}}
+                <a class="link-strong" href="{{.LaraPluginsURL}}" title="Health report for the PHP package on LaraPlugins.io">Health on LaraPlugins</a>{{end}}
+            </div>
+        </div>
+    </section>
+
+    {{template "components.answers" .Answers}}
+
+    <div class="lineage-grid" id="request-a-port">
+        {{template "php-language" (dict "Name" "Laravel Go" "Short" "go" "Ports" $ports.Go "PHP" .Name "Requests" $ports.Requests)}}
+        {{template "php-language" (dict "Name" "Laravel Rust" "Short" "rust" "Ports" $ports.Rust "PHP" .Name "Requests" $ports.Requests)}}
+    </div>
+
+    <section class="panel">
+        <h2>For your agent</h2>
+        <p class="muted">Migrating a Laravel app? Agents can read this page as Markdown, call <code>find_ports</code> on Ferry's MCP server, or fetch <code>/api/php/{{.Name}}</code>.</p>
+        <div class="actions">
+            <a class="link-strong" href="/php/{{.Name}}?format=md">This page as Markdown</a>
+            <a class="link-strong" href="/api/php/{{.Name}}">JSON</a>
+            <a class="link-strong" href="{{route "agents"}}">Connect your agent to Ferry</a>
+        </div>
+    </section>
+</div>
+<script src="/js/copy.js" defer></script>
+{{end}}
+
+{{define "php-language"}}
+<section class="panel lang-column">
+    <div class="lang-column-head">
+        <span class="badge badge-{{.Short}} badge-lg">{{.Name}}</span>
+        <span class="muted small">{{len .Ports}} {{if eq (len .Ports) 1}}port{{else}}ports{{end}}</span>
+    </div>
+    {{range $i, $p := .Ports}}
+    <article class="port-card">
+        <div class="port-card-head">
+            <a class="card-title" href="{{$p.Path}}">{{$p.RepoOwner}}/{{$p.RepoName}}</a>
+            <span class="badges">{{template "components.lineage" $p}}{{if $p.IsAgentReady}}<span class="badge badge-agent">Agent-ready</span>{{end}}</span>
+        </div>
+        {{with $p.Description}}<p class="card-text">{{limit . 160}}</p>{{end}}
+        <dl class="port-facts">
+            <div><dt>Parity</dt><dd><span class="parity-level parity-{{$p.ParityLevel | default "unknown"}}">{{$p.ParityLabel}}</span></dd></div>
+            <div><dt>Maintenance</dt><dd><span class="dot dot-{{$p.Maintenance.Status}}" aria-hidden="true"></span>{{$p.Maintenance.Label}}{{with $p.Maintenance.Since}}, {{forHumans .}}{{end}}</dd></div>
+            <div><dt>Latest</dt><dd class="mono">{{$p.LatestVersion | default "No release"}}</dd></div>
+            <div><dt>Stars</dt><dd>{{$p.Stars}}</dd></div>
+        </dl>
+        {{with $p.MissingList}}
+        <details class="missing-box">
+            <summary>{{len .}} {{if eq (len .) 1}}feature{{else}}features{{end}} not ported yet</summary>
+            <ul class="missing">{{range .}}<li>{{.}}</li>{{end}}</ul>
+        </details>
+        {{end}}
+        <div class="code-line code-line-small">
+            <code id="install-{{$.Short}}-{{$i}}">{{$p.InstallCommand}}</code>
+            <button class="copy" type="button" data-copy="install-{{$.Short}}-{{$i}}" aria-label="Copy install command">{{template "components.copy-icon"}}</button>
+        </div>
+    </article>
+    {{else}}
+    <div class="port-empty">
+        <p><strong>Not ported yet.</strong> {{if .Requests}}{{.Requests}} {{if eq .Requests 1}}developer has{{else}}developers have{{end}} asked for it.{{else}}Be the first to ask.{{end}}</p>
+        <form method="POST" action="{{route "port-requests.store"}}">
+            {{csrfField}}
+            <input type="hidden" name="php_package" value="{{.PHP}}">
+            <button class="button button-outline" type="submit">I need this in {{.Name}}</button>
+        </form>
+        <p class="small muted">Ported it yourself? <a class="link-strong" href="{{route "home"}}#submit">Submit it</a>, or add <code>"ports": "{{.PHP}}"</code> to a <a class="link-strong" href="{{route "agents"}}#ferry-json">ferry.json</a>.</p>
+    </div>
+    {{end}}
+</section>
+{{end}}

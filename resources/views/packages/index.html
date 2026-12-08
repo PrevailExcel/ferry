@@ -1,0 +1,106 @@
+{{template "layout" .}}
+
+{{define "content"}}
+<form class="wrap browse" method="GET" action="{{route "packages.index"}}">
+    <aside class="filters">
+        <label class="sr-only" for="browse-q">Search packages</label>
+        <div class="search-field search-field-small">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#6B7686" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <input id="browse-q" name="q" type="search" value="{{.Filters.Q}}" placeholder="Search packages">
+        </div>
+
+        <fieldset>
+            <legend>Language</legend>
+            <label><input type="radio" name="language" value=""{{if eq .Filters.Language ""}} checked{{end}}> Both</label>
+            <label><input type="radio" name="language" value="go"{{if eq .Filters.Language "go"}} checked{{end}}> Laravel Go</label>
+            <label><input type="radio" name="language" value="rust"{{if eq .Filters.Language "rust"}} checked{{end}}> Laravel Rust</label>
+        </fieldset>
+
+        <fieldset>
+            <legend>Type</legend>
+            <label><input type="radio" name="kind" value=""{{if eq .Filters.Kind ""}} checked{{end}}> Packages and skills</label>
+            <label><input type="radio" name="kind" value="package"{{if eq .Filters.Kind "package"}} checked{{end}}> Packages</label>
+            <label><input type="radio" name="kind" value="skill"{{if eq .Filters.Kind "skill"}} checked{{end}}> Agent skills</label>
+            <label class="check"><input type="checkbox" name="agent" value="ready"{{if eq .Filters.Agent "ready"}} checked{{end}}> Agent-ready only</label>
+        </fieldset>
+
+        <fieldset>
+            <legend>Origin</legend>
+            <label><input type="radio" name="origin" value=""{{if eq .Filters.Origin ""}} checked{{end}}> Any</label>
+            <label><input type="radio" name="origin" value="ported"{{if eq .Filters.Origin "ported"}} checked{{end}}> Ported from PHP</label>
+            <label class="sub"><input type="radio" name="origin" value="official"{{if eq .Filters.Origin "official"}} checked{{end}}> Official ports</label>
+            <label class="sub"><input type="radio" name="origin" value="community"{{if eq .Filters.Origin "community"}} checked{{end}}> Community ports</label>
+            <label><input type="radio" name="origin" value="new"{{if eq .Filters.Origin "new"}} checked{{end}}> Built new</label>
+        </fieldset>
+
+        {{if .Categories}}
+        <fieldset>
+            <legend>Category</legend>
+            <label><input type="radio" name="category" value=""{{if eq $.Filters.Category ""}} checked{{end}}> All categories</label>
+            {{range .Categories}}
+            <label><input type="radio" name="category" value="{{.Slug}}"{{if eq $.Filters.Category .Slug}} checked{{end}}> {{.Name}} <span class="muted">{{.PackagesCount}}</span></label>
+            {{end}}
+        </fieldset>
+        {{end}}
+
+        <button class="button button-dark" type="submit">Apply filters</button>
+    </aside>
+
+    <section class="results">
+        <div class="results-head">
+            <h1>{{if .Filters.Q}}Results for “{{.Filters.Q}}”{{else if .CategoryName}}{{.CategoryName}}{{else if eq .Filters.Kind "skill"}}Agent skills{{else if eq .Filters.Agent "ready"}}Agent-ready packages{{else if eq .Filters.Language "go"}}Laravel Go packages{{else if eq .Filters.Language "rust"}}Laravel Rust packages{{else}}All packages{{end}}</h1>
+            <label class="sort">Sort by
+                <select name="sort">
+                    <option value="stars"{{if eq .Filters.Sort "stars"}} selected{{end}}>Most stars</option>
+                    <option value="newest"{{if eq .Filters.Sort "newest"}} selected{{end}}>Newest</option>
+                    <option value="name"{{if eq .Filters.Sort "name"}} selected{{end}}>Name</option>
+                </select>
+            </label>
+        </div>
+        <p class="muted small">{{.Packages.Total}} {{if eq .Packages.Total 1}}package{{else}}packages{{end}}</p>
+
+        {{range .Packages.Items}}
+        <a class="row" href="{{route "packages.show" "language" .Language "owner" .RepoOwner "name" .RepoName}}">
+            <div class="row-main">
+                <div class="row-title"><span class="card-title">{{.RepoOwner}} / {{.RepoName}}</span><span class="badges">{{template "components.badge" .}}{{template "components.lineage" .}}</span></div>
+                {{with .Description}}<span class="card-text">{{limit . 200}}</span>{{end}}
+                <span class="muted small">{{if .IsSkill}}Agent skill{{else}}{{with .PortedFrom}}Port of {{.}}{{else}}Built new{{end}}{{if .ParityLevel}} · {{.ParityLabel}}{{end}}{{end}}{{with .Category}} · {{.Name}}{{end}}</span>
+            </div>
+            <div class="row-meta">
+                <span class="stars" title="GitHub stars"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"/></svg>{{.Stars}}</span>
+                {{with .LatestVersion}}<span class="mono small">{{.}}</span>{{end}}
+            </div>
+        </a>
+        {{else}}
+        <p class="empty">No packages match. Try fewer filters, or request a port below.</p>
+        {{end}}
+
+        {{if gt .Packages.LastPage 1}}
+        <nav class="pager" aria-label="Pages">
+            {{range .Packages.Links}}
+                {{if .URL}}<a href="{{.URL}}"{{if .Active}} aria-current="page"{{end}}>{{.Label}}</a>{{else}}<span>{{.Label}}</span>{{end}}
+            {{end}}
+        </nav>
+        {{end}}
+    </section>
+</form>
+
+<section class="wrap request-box" id="request-a-port">
+    <div class="request-copy">
+        <h2>Looking for something that isn't here?</h2>
+        <p class="muted">Request a PHP package you want in Go or Rust. Package authors use these requests to decide what to port next.</p>
+        {{if .Requests}}
+        <ul class="requests">
+            {{range .Requests}}<li><span class="mono">{{.PhpPackage}}</span> <span class="muted small">{{.Votes}} {{if eq .Votes 1}}request{{else}}requests{{end}}</span></li>{{end}}
+        </ul>
+        {{end}}
+    </div>
+    <form class="request-form" method="POST" action="{{route "port-requests.store"}}">
+        {{csrfField}}
+        <label for="php_package">PHP package</label>
+        <input id="php_package" name="php_package" type="text" value="{{old "php_package"}}" placeholder="vendor/package" required>
+        {{with error "php_package"}}<p class="field-error">{{.}}</p>{{end}}
+        <button class="button button-outline" type="submit">Request a port</button>
+    </form>
+</section>
+{{end}}

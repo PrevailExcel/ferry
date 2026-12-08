@@ -1,0 +1,13 @@
+[Unit]
+Description=Ferry queue worker
+After=network.target postgresql.service
+
+[Service]
+User=ferry
+WorkingDirectory=/var/www/html/ferry
+ExecStart=/var/www/html/ferry/app queue:work --concurrency=4
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
