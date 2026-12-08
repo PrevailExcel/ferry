@@ -99,6 +99,12 @@ func ParseCargoToml(contents string) (Manifest, bool) {
 			published = false
 		case isDependencySection(section) && (key == RustFramework || strings.HasPrefix(key, RustFramework+".")):
 			requiresLaravel = true
+		// A renamed dependency: laravel = { package = "laravel-rust", ... }
+		case isDependencySection(section) && renamesTo(value, RustFramework):
+			requiresLaravel = true
+		// The same rename as its own table: [dependencies.laravel] package = "laravel-rust"
+		case isDependencySection(section) && strings.Contains(section, ".") && key == "package" && strings.Trim(value, `"'`) == RustFramework:
+			requiresLaravel = true
 		}
 	}
 
@@ -145,4 +151,20 @@ func EscapeModulePath(path string) string {
 	}
 
 	return b.String()
+}
+
+// renamesTo reports whether an inline dependency table names crate as its
+// package, as in { package = "laravel-rust", version = "0.2" }.
+func renamesTo(value, crate string) bool {
+	if !strings.HasPrefix(value, "{") {
+		return false
+	}
+	for _, field := range strings.Split(strings.Trim(value, "{} "), ",") {
+		key, val, ok := strings.Cut(field, "=")
+		if ok && strings.TrimSpace(key) == "package" && strings.Trim(strings.TrimSpace(val), `"'`) == crate {
+			return true
+		}
+	}
+
+	return false
 }
