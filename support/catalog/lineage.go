@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -162,4 +163,51 @@ func ParseFerryManifest(contents string) (FerryManifest, error) {
 	}
 
 	return m, nil
+}
+
+// languageMarkers are the words authors add to a PHP package's name when
+// they port it: laravel-permission becomes laravel-permission-go,
+// laravel-permission-rust or laravel-go-permission.
+var languageMarkers = []string{"go", "golang", "rust", "rs"}
+
+// PortCandidates lists the Composer names a repository is likely a port of,
+// when its name is a PHP package's name with a language added. Only names
+// under the repository's own owner are listed: a port published next to the
+// original by the same people. Ports by others need a README mention or a
+// ferry.json, since a name alone can't say whose package they port.
+func PortCandidates(repo Repository) []string {
+	name := strings.ToLower(repo.Name)
+	owner := strings.ToLower(repo.Owner)
+
+	var bases []string
+	add := func(base string) {
+		base = strings.Trim(base, "-_.")
+		if base != "" && base != name && !slices.Contains(bases, base) {
+			bases = append(bases, base)
+		}
+	}
+
+	for _, marker := range languageMarkers {
+		for _, sep := range []string{"-", "_", "."} {
+			if base, ok := strings.CutSuffix(name, sep+marker); ok {
+				add(base)
+			}
+			if base, ok := strings.CutPrefix(name, marker+sep); ok {
+				add(base)
+			}
+		}
+		// laravel-go-permission, laravel-rust-backup
+		if rest, ok := strings.CutPrefix(name, "laravel-"+marker+"-"); ok {
+			add("laravel-" + rest)
+		}
+	}
+
+	candidates := make([]string, 0, len(bases))
+	for _, base := range bases {
+		if composer, ok := NormalizeComposerName(owner + "/" + base); ok {
+			candidates = append(candidates, composer)
+		}
+	}
+
+	return candidates
 }

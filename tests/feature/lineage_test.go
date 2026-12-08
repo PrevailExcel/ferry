@@ -255,3 +255,29 @@ func TestSettingPortedFromMarksOfficialPorts(t *testing.T) {
 	}
 	client.AssertDatabaseHas("packages", db.Values{"id": pkg.ID, "official": true})
 }
+
+func TestPortsAreLinkedByTheirNames(t *testing.T) {
+	client := tests.New(t)
+	fakePackagist(httpclienttest.New(client))
+
+	official := client.Create(factories.Package.State(func(_ *factory.Faker, p *models.Package) {
+		p.RepoOwner, p.RepoName, p.PortedFrom = "spatie", "laravel-permission-go", nil
+	}))
+	unrelated := client.Create(factories.Package.State(func(_ *factory.Faker, p *models.Package) {
+		p.RepoOwner, p.RepoName, p.PortedFrom = "someone", "laravel-unheard-of-rust", nil
+	}))
+
+	linked, err := actions.LinkPorts(client.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if linked != 1 {
+		t.Fatalf("linked = %d", linked)
+	}
+
+	client.AssertDatabaseHas("packages", db.Values{"id": official.ID, "ported_from": "spatie/laravel-permission", "official": true})
+	still, err := model.Query[models.Package]().WhereEq("id", unrelated.ID).First(client.Context())
+	if err != nil || still.PortedFrom != nil {
+		t.Fatalf("unrelated package linked to %v (%v)", still.PortedFrom, err)
+	}
+}

@@ -144,6 +144,9 @@ func importRepository(ctx context.Context, repo catalog.Repository, source model
 	values["category_id"] = categoryID(ctx, repo.Name, deref(info.Description), info.Topics)
 
 	if err == nil {
+		if kind == models.PackageKind && existing.PortedFrom == nil {
+			inferPortedFrom(ctx, repo, values)
+		}
 		if err := model.Update(ctx, &existing, values); err != nil {
 			return models.Package{}, fmt.Errorf("updating %s: %w", manifest.Module, err)
 		}
@@ -154,6 +157,9 @@ func importRepository(ctx context.Context, repo catalog.Repository, source model
 		return models.Package{}, err
 	}
 
+	if kind == models.PackageKind {
+		inferPortedFrom(ctx, repo, values)
+	}
 	values["language"] = manifest.Language
 	values["module"] = manifest.Module
 	values["source"] = source
@@ -487,4 +493,60 @@ func deref(s *string) string {
 	}
 
 	return *s
+}
+
+// inferPortedFrom links a package to the PHP package its name comes from,
+// when the repository's README and ferry.json name none: spatie's
+// laravel-permission-go is a port of spatie/laravel-permission when
+// Packagist lists that package. It never replaces an origin already found.
+func inferPortedFrom(ctx context.Context, repo catalog.Repository, values db.Values) {
+	if _, ok := values["ported_from"]; ok {
+		return
+	}
+	if php := FindPortOrigin(ctx, repo); php != "" {
+		values["ported_from"] = php
+	}
+}
+
+// FindPortOrigin returns the PHP package a repository's name says it ports,
+// or "" when Packagist lists none of the candidates.
+func FindPortOrigin(ctx context.Context, repo catalog.Repository) string {
+	for _, candidate := range catalog.PortCandidates(repo) {
+		if _, err := EnsurePhpPackage(ctx, candidate, PhpPackageMaxAge); err == nil {
+			return candidate
+		}
+	}
+
+	return ""
+}
+
+// LinkPorts links every listed package that has no PHP origin yet to the
+// one its name points to, and marks the official ones. It reads Packagist
+// only, never GitHub, and reports how many packages it linked.
+func LinkPorts(ctx context.Context) (int, error) {
+	packages, err := model.Query[models.Package]().
+		WhereNull("ported_from").
+		WhereEq("kind", models.PackageKind).
+		Get(ctx)
+	if err != nil {
+		return 0, err
+	}
+
+	linked := 0
+	for i := range packages {
+		pkg := &packages[i]
+		php := FindPortOrigin(ctx, pkg.Repository())
+		if php == "" {
+			continue
+		}
+		if err := model.Update(ctx, pkg, db.Values{"ported_from": php}); err != nil {
+			return linked, err
+		}
+		if err := RefreshLineage(ctx, pkg); err != nil {
+			return linked, err
+		}
+		linked++
+	}
+
+	return linked, nil
 }

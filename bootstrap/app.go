@@ -50,7 +50,7 @@ func Options() laravel.Options {
 				TitleTemplate: "%s · Ferry",
 				TwitterCard:   "summary_large_image",
 				Images: []head.Image{{
-					URL:    "/og-image.png",
+					URL:    "/og-image.png?v=2",
 					Alt:    "Ferry: Laravel packages, ported to Go and Rust",
 					Width:  1200,
 					Height: 630,

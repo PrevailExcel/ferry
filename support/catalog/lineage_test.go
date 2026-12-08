@@ -118,3 +118,25 @@ func TestParityLabel(t *testing.T) {
 		t.Fatal("labels")
 	}
 }
+
+func TestPortCandidates(t *testing.T) {
+	cases := map[string][]string{
+		"spatie/laravel-permission-go":         {"spatie/laravel-permission"},
+		"spatie/laravel-permission-rust":       {"spatie/laravel-permission"},
+		"jfatr/laravel-tenancy-rs":             {"jfatr/laravel-tenancy"},
+		"jeffersongoncalves/laravel-go-ahrefs": {"jeffersongoncalves/laravel-ahrefs"},
+		"tighten/ziggy-go":                     {"tighten/ziggy"},
+		"Spatie/Laravel-Backup-Go":             {"spatie/laravel-backup"},
+		"someone/go-thing":                     {"someone/thing"},
+		"PrevailExcel/laravel-go-paystack":     {"prevailexcel/laravel-paystack"},
+		"rivervo/laravel-permission":           nil,
+		"someone/gopher":                       nil,
+	}
+	for full, want := range cases {
+		repo, _ := ParseGitHubURL(full)
+		got := PortCandidates(repo)
+		if !reflect.DeepEqual(got, want) && !(len(got) == 0 && len(want) == 0) {
+			t.Errorf("%s: got %v, want %v", full, got, want)
+		}
+	}
+}
