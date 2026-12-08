@@ -101,11 +101,58 @@ func TestCategorize(t *testing.T) {
 		{"laravel-pdf-rust", "Create PDF files in Rust apps", "pdf-and-documents"},
 		{"laravel-honeypot-rust", "Preventing spam submitted through forms", "spam-protection"},
 		{"thing", "Does something unusual", "other"},
+
+		// Listings that used to land in Other.
+		{"laravel-csp-go", "Set content security policy headers in a Laravel Go app", "security-and-privacy"},
+		{"laravel-feed-rust", "Easily generate RSS feeds in a Laravel Rust app", "content-and-seo"},
+		{"laravel-analytics-go", "Retrieve data from Google Analytics", "analytics"},
+		{"ziggy-go", "Use your Laravel Go named routes in JavaScript", "http-and-apis"},
+		{"laravel-go-tenancy", "Multi-tenancy for Laravel Go", "multi-tenancy"},
+		{"laravel-tenancy-rs", "Automatic multi-tenancy, a port of stancl/tenancy", "multi-tenancy"},
+		{"laravel-go-zapier", "Zapier API client for Laravel Go", "integrations"},
+		{"laravel-go-webflow", "Webflow Data API client", "integrations"},
+		{"posthog-rs", "The official PostHog SDK for Rust", "analytics"},
+		{"laravel-casts-rust", "Eloquent-style attribute casts", "database-and-models"},
+		{"laravel-closure-table-rs", "Closure table hierarchies for models", "database-and-models"},
+		{"laravel-fast-paginate-rs", "Fast deferred-join pagination", "database-and-models"},
+		{"laravel-webhook-client-go", "Receive webhooks in Laravel Go apps", "http-and-apis"},
+		{"laravel-webhook-server-go", "Send signed webhooks from a Laravel Go app", "http-and-apis"},
+		{"laravel-go-blade", "Blade template support for Laravel Go", "frontend-and-views"},
+		{"modal", "Open any route in a modal or slideover", "frontend-and-views"},
+		{"livewire-rust", "Livewire 4 protocol as Rust components with Jinja views", "frontend-and-views"},
+		{"laravel-go-auto-translate", "Free machine translation via MyMemory", "localization"},
+		{"laravel-go-brazil-holidays", "Brazilian holidays and business-day math", "localization"},
+		{"laravel-timezones-rs", "DST-aware timezone dropdowns and validation", "localization"},
+		{"laravisit-rs", "Page view and visitor tracking, ranked by popularity", "analytics"},
+		{"laravel-trend-go", "Generate trends for your models over time", "analytics"},
+		{"laravel-rust-tauri", "Build native desktop apps with Laravel Rust and Tauri v2", "deployment-and-servers"},
+		{"caddy-laravel", "Caddy handler for Laravel Go apps", "deployment-and-servers"},
+		{"laravel-go-react-starter-kit", "Full-stack starter kit with Laravel Go, Inertia.js and React", "starter-kits"},
+		{"otellix", "OpenTelemetry LLM cost tracking and budgets for Go", "ai-and-agents"},
+		{"laravel-markdown-go", "A highly configurable markdown renderer", "pdf-and-documents"},
+		{"laravel-codicefiscale-go", "Italian codice fiscale parsing and validation", "localization"},
+		{"laravel-vat-rust", "VAT number validation, rates and decimal calculations", "payments"},
+		{"laravel-comments-rs", "Threaded comments with moderation", "content-and-seo"},
+		{"laravel-datatables-go", "Server-side processing for DataTables", "admin-panels"},
+		{"laravel-typescript-transformer-rs", "TypeScript types from models and enums", "frontend-and-views"},
+
+		// Words that only look like keywords.
+		{"laravel-author-profiles", "Author profiles with a logo, an idea board and a testimonial block", "other"},
 	}
 	for _, tc := range cases {
 		if got := Categorize(tc.name, tc.description, nil); got.Slug != tc.want {
 			t.Errorf("%s: got %s, want %s", tc.name, got.Slug, tc.want)
 		}
+	}
+}
+
+func TestEveryCategorySlugIsUnique(t *testing.T) {
+	seen := map[string]bool{Other.Slug: true}
+	for _, c := range Categories {
+		if seen[c.Slug] {
+			t.Errorf("%s appears twice", c.Slug)
+		}
+		seen[c.Slug] = true
 	}
 }
 

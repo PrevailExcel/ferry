@@ -20,6 +20,7 @@ var All = []laravel.Command{
 	&Import{},
 	&Discover{},
 	&Check{},
+	&Recategorize{},
 	&Hide{},
 	&Show{},
 	&PortedFrom{},
@@ -69,6 +70,25 @@ func (*Discover) Run(ctx context.Context, c *console.Console) error {
 	}
 
 	c.Success("Discovery queued: one job for crates.io and one per GitHub search. The queue worker imports what they find over the next few minutes.")
+
+	return nil
+}
+
+// Recategorize sorts every listed package again with the current rules.
+type Recategorize struct{}
+
+func (*Recategorize) Name() string { return "ferry:recategorize" }
+func (*Recategorize) Description() string {
+	return "Sort every package into categories again with the current rules"
+}
+
+func (*Recategorize) Run(ctx context.Context, c *console.Console) error {
+	moved, err := actions.Recategorize(ctx)
+	if err != nil {
+		return err
+	}
+
+	c.Successf("Moved %d packages to a new category.", moved)
 
 	return nil
 }

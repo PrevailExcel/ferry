@@ -139,6 +139,10 @@ func importRepository(ctx context.Context, repo catalog.Repository, source model
 		WhereEq("language", manifest.Language).
 		WhereEq("module", manifest.Module).
 		First(ctx)
+	// Categorize on every import, so a better description, new topics or an
+	// improved categorizer moves the package to the right place.
+	values["category_id"] = categoryID(ctx, repo.Name, deref(info.Description), info.Topics)
+
 	if err == nil {
 		if err := model.Update(ctx, &existing, values); err != nil {
 			return models.Package{}, fmt.Errorf("updating %s: %w", manifest.Module, err)
@@ -150,7 +154,6 @@ func importRepository(ctx context.Context, repo catalog.Repository, source model
 		return models.Package{}, err
 	}
 
-	values["category_id"] = categoryID(ctx, repo.Name, deref(info.Description), info.Topics)
 	values["language"] = manifest.Language
 	values["module"] = manifest.Module
 	values["source"] = source
@@ -402,6 +405,45 @@ func fetchCrateRelease(ctx context.Context, crate string) (release, error) {
 	}
 
 	return release{Version: version, At: &found.Crate.UpdatedAt}, nil
+}
+
+// Recategorize sorts every package again from what Ferry already stores:
+// its name, description and skills. It makes no network calls, and reports
+// how many packages moved.
+func Recategorize(ctx context.Context) (int, error) {
+	categories, err := model.Query[models.Category]().Get(ctx)
+	if err != nil {
+		return 0, err
+	}
+	ids := map[string]int64{}
+	for _, c := range categories {
+		ids[c.Slug] = c.ID
+	}
+
+	packages, err := model.Query[models.Package]().With("skills").Get(ctx)
+	if err != nil {
+		return 0, err
+	}
+
+	moved := 0
+	for i := range packages {
+		pkg := &packages[i]
+		text := deref(pkg.Description)
+		for _, skill := range pkg.Skills {
+			text += " " + deref(skill.Description)
+		}
+
+		id, ok := ids[catalog.Categorize(pkg.RepoName, text, nil).Slug]
+		if !ok || (pkg.CategoryID != nil && *pkg.CategoryID == id) {
+			continue
+		}
+		if err := model.Update(ctx, pkg, db.Values{"category_id": id}); err != nil {
+			return moved, err
+		}
+		moved++
+	}
+
+	return moved, nil
 }
 
 func categoryID(ctx context.Context, name, description string, topics []string) *int64 {

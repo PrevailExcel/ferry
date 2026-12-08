@@ -115,38 +115,210 @@ type Category struct {
 	Keywords []string
 }
 
-// Categories lists the categories in the order the site shows them. A
-// package goes in the first category whose keywords its name, description,
-// or topics mention.
+// Categories lists the categories in the order the site shows them.
+//
+// A keyword matches a whole word, or its plural ("role" matches "roles").
+// A keyword ending in "*" matches any word starting with it ("upload*"
+// matches "uploads" and "uploading"). A keyword with a space matches that
+// phrase.
 var Categories = []Category{
-	{"payments", "Payments", []string{"payment", "paystack", "flutterwave", "stripe", "paddle", "billing", "checkout", "invoice", "cashier"}},
-	{"auth-and-permissions", "Auth and permissions", []string{"permission", "role", "auth", "oauth", "socialite", "jwt", "2fa", "passkey", "sanctum"}},
-	{"pdf-and-documents", "PDF and documents", []string{"pdf", "document", "excel", "csv", "docx", "spreadsheet"}},
-	{"media-and-files", "Media and files", []string{"media", "upload", "image", "storage", "s3", "filesystem"}},
-	{"mail-and-notifications", "Mail and notifications", []string{"mail", "email", "notification", "sms", "whatsapp", "slack", "push"}},
-	{"monitoring-and-health", "Monitoring and health", []string{"health", "monitor", "log", "metric", "trace", "backup", "error"}},
-	{"spam-protection", "Spam protection", []string{"honeypot", "spam", "captcha", "turnstile", "recaptcha"}},
-	{"admin-panels", "Admin panels", []string{"admin", "dashboard", "panel", "crud", "backoffice"}},
-	{"search", "Search", []string{"search", "meilisearch", "algolia", "typesense", "elastic"}},
-	{"developer-tools", "Developer tools", []string{"debug", "test", "ide", "generator", "lint", "devtool", "tooling"}},
+	{"payments", "Payments", []string{
+		"payment*", "paystack", "flutterwave", "stripe", "paddle", "billing", "checkout", "invoic*", "cashier",
+		"paypal", "razorpay", "mollie", "lemonsqueezy", "subscription*", "vat", "tax", "currenc*", "money",
+		"wallet*", "cart", "ecommerce", "refund*", "monnify", "korapay", "squad",
+	}},
+	{"auth-and-permissions", "Auth and permissions", []string{
+		"permission*", "role", "auth", "authentication", "authenticat*", "authoriz*", "oauth*", "socialite",
+		"jwt", "2fa", "totp", "otp", "passkey*", "webauthn", "sanctum", "passport", "login", "logout",
+		"impersonat*", "acl", "password*", "sso", "saml", "fortify", "breeze", "jetstream", "ban", "verification",
+	}},
+	{"spam-protection", "Spam protection", []string{
+		"honeypot", "spam", "captcha", "turnstile", "recaptcha", "hcaptcha",
+	}},
+	{"security-and-privacy", "Security and privacy", []string{
+		"security", "csp", "privacy", "gdpr", "ccpa", "consent", "cookie*", "encrypt*", "firewall", "cors",
+		"throttl*", "ratelimit*", "rate limit*", "sanitiz*", "xss", "fingerprint*", "vulnerab*", "secret*",
+	}},
+	{"multi-tenancy", "Multi-tenancy", []string{
+		"tenan*", "multitenan*", "saas",
+	}},
+	{"database-and-models", "Database and models", []string{
+		"eloquent", "orm", "model", "migration*", "database", "db", "sql", "postgres*", "mysql", "sqlite",
+		"mongodb", "query", "querybuilder", "paginat*", "cast", "relation*", "relationship*", "schema",
+		"seeder*", "hierarch*", "nested", "closure", "cte", "compoships", "slug*", "sluggable", "uuid", "ulid",
+		"softdelete*", "tag", "tagging", "taggable", "sortable", "dto", "data object*", "enum", "audit*",
+		"versioning", "revision*", "activitylog",
+	}},
+	{"queues-and-jobs", "Queues, jobs and events", []string{
+		"queue*", "job", "schedul*", "cron", "horizon", "worker*", "batch*", "event*", "broadcast*",
+		"websocket*", "reverb", "pusher", "realtime", "pubsub", "listener*",
+	}},
+	{"caching-and-performance", "Caching and performance", []string{
+		"cache*", "caching", "redis", "memcache*", "octane", "performance", "optimi*", "lazy", "compression",
+	}},
+	{"mail-and-notifications", "Mail and notifications", []string{
+		"mail", "mailer", "email*", "notification*", "notif*", "sms", "whatsapp", "slack", "telegram",
+		"discord", "push", "fcm", "twilio", "newsletter*", "mailchimp", "postmark", "resend", "ses", "termii",
+	}},
+	{"pdf-and-documents", "PDF and documents", []string{
+		"pdf", "document*", "excel", "csv", "docx", "spreadsheet*", "xlsx", "xls", "export*", "qr", "qrcode",
+		"barcode*", "invoice pdf", "word", "markdown",
+	}},
+	{"media-and-files", "Media and files", []string{
+		"media", "medialibrary", "upload*", "image*", "storage", "s3", "filesystem", "file", "fileable",
+		"video*", "audio", "thumbnail*", "avatar*", "attachment*", "gallery", "cdn", "glide", "imagick", "svg",
+	}},
+	{"ai-and-agents", "AI and LLMs", []string{
+		"ai", "llm*", "openai", "anthropic", "claude", "gpt", "chatgpt", "gemini", "ollama", "mistral",
+		"embedding*", "rag", "prism", "mcp", "chatbot*", "copilot", "vector*",
+	}},
+	{"http-and-apis", "HTTP, APIs and webhooks", []string{
+		"webhook*", "graphql", "rest", "openapi", "swagger", "http", "route", "routing", "ziggy", "json",
+		"jsonapi", "api resource*", "transformer*", "fractal", "grpc", "rpc", "proxy", "middleware",
+		"redirect*", "url", "urls", "signed url*", "user agent*", "useragent", "browser*", "device*", "ip",
+	}},
+	{"frontend-and-views", "Frontend and views", []string{
+		"inertia*", "livewire", "blade", "vue", "react", "svelte", "view", "template*", "component*", "ui",
+		"icon*", "tailwind*", "shadcn", "minijinja", "jinja", "htmx", "alpine", "vite", "asset*", "modal*",
+		"breadcrumb*", "frontend", "css", "javascript", "typescript", "form", "forms", "datepicker",
+	}},
+	{"content-and-seo", "Content and SEO", []string{
+		"seo", "sitemap*", "feed", "rss", "atom", "cms", "blog*", "comment*", "post", "page", "pages",
+		"opengraph", "og", "meta tag*", "schema org", "jsonld", "json ld", "robots", "menu*", "wiki",
+	}},
+	{"localization", "Localization", []string{
+		"translat*", "locali*", "i18n", "l10n", "language*", "locale*", "timezone*", "holiday*", "countr*",
+		"postal", "postcode*", "address*", "phone", "province*", "geo*", "codicefiscale", "cpf", "cnpj",
+	}},
+	{"analytics", "Analytics and tracking", []string{
+		"analytic*", "tracking", "tracker", "visit*", "visitor*", "pageview*", "trend*", "stats", "statistic*",
+		"posthog", "plausible", "matomo", "umami", "mixpanel", "conversion*", "pixel",
+	}},
+	{"monitoring-and-health", "Monitoring and health", []string{
+		"health", "healthcheck*", "monitor*", "logging", "logger", "logs", "log", "metric*", "tracing",
+		"telemetry", "opentelemetry", "otel", "observab*", "telescope", "pulse", "backup*", "error*",
+		"exception*", "sentry", "bugsnag", "uptime", "alert*",
+	}},
+	{"validation", "Validation and rules", []string{
+		"validat*", "validator*", "rule", "sanitizer", "iban", "vat number*",
+	}},
+	{"admin-panels", "Admin panels", []string{
+		"admin", "dashboard*", "panel*", "crud", "backoffice", "filament", "nova", "datatable*",
+		"backpack", "orchid",
+	}},
+	{"search", "Search", []string{
+		"search*", "meilisearch", "algolia", "typesense", "elastic*", "scout", "fulltext", "fuzzy",
+	}},
+	{"integrations", "Third-party integrations", []string{
+		"sdk", "api client*", "client for", "integration*", "google", "aws", "cloudflare", "shipping", "shipment*", "courier*", "kargo", "github", "gitlab",
+		"shopify", "woocommerce", "hubspot", "salesforce", "zapier", "webflow", "notion", "airtable",
+		"trustpilot", "tiktok", "facebook", "instagram", "twitter", "linkedin", "youtube", "spotify",
+		"ahrefs", "zoom", "calendly", "dropbox", "firebase", "supabase", "affiliate*", "crm",
+	}},
+	{"deployment-and-servers", "Deployment and servers", []string{
+		"deploy*", "docker*", "caddy", "nginx", "kubernetes", "k8s", "sst", "serverless", "lambda", "tunnel*",
+		"cloudflared", "forge", "vapor", "hosting", "server", "servers", "desktop", "tauri", "electron",
+		"systemd", "ci", "github actions",
+	}},
+	{"starter-kits", "Starter kits", []string{
+		"starter*", "kit", "full stack", "boilerplate*", "skeleton", "scaffold*", "starterkit*",
+	}},
+	{"developer-tools", "Developer tools", []string{
+		"debug*", "debugbar", "test", "tests", "testing", "pest", "phpunit", "mock*", "fake*", "faker",
+		"factory", "factories", "ide", "generator*", "codegen", "lint*", "devtool*", "tooling", "cli",
+		"artisan", "console", "repl", "tinker", "stub*", "profiler", "profiling", "benchmark*", "refactor*", "porting",
+		"migrate", "rewrite*", "static analysis", "analyzer*", "formatter*", "dump",
+	}},
 }
 
 // Other is where packages go when no category matches.
 var Other = Category{Slug: "other", Name: "Other"}
 
+// Categorize picks the category whose keywords the package mentions most.
+// A match in the package's name counts three times, in its topics twice,
+// and in its description once; ties go to the category listed first.
 func Categorize(name, description string, topics []string) Category {
-	haystack := strings.ToLower(name + " " + description + " " + strings.Join(topics, " "))
-	words := strings.FieldsFunc(haystack, func(r rune) bool {
-		return !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9')
-	})
+	sources := []struct {
+		text   string
+		weight int
+	}{
+		{name, 3},
+		{strings.Join(topics, " "), 2},
+		{description, 1},
+	}
 
+	best, bestScore := Other, 0
 	for _, category := range Categories {
-		for _, keyword := range category.Keywords {
-			if slices.ContainsFunc(words, func(w string) bool { return strings.HasPrefix(w, keyword) }) {
-				return category
+		score := 0
+		for _, source := range sources {
+			words := tokenize(source.text)
+			if len(words) == 0 {
+				continue
 			}
+			for _, keyword := range category.Keywords {
+				if keywordMatches(keyword, words) {
+					score += source.weight
+				}
+			}
+		}
+		if score > bestScore {
+			best, bestScore = category, score
 		}
 	}
 
-	return Other
+	return best
+}
+
+// ignoredWords appear in almost every listing, so they say nothing about
+// what a package does.
+var ignoredWords = map[string]bool{
+	"laravel": true, "go": true, "golang": true, "rust": true, "rs": true, "php": true, "package": true,
+	"packages": true, "port": true, "ported": true, "crate": true, "module": true, "library": true,
+	"for": true, "the": true, "and": true, "a": true, "an": true, "of": true, "with": true, "in": true,
+	"to": true, "your": true, "app": true, "apps": true, "application": true,
+}
+
+func tokenize(text string) []string {
+	text = strings.ToLower(text)
+	words := strings.FieldsFunc(text, func(r rune) bool {
+		return !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9')
+	})
+
+	kept := words[:0]
+	for _, w := range words {
+		if !ignoredWords[w] {
+			kept = append(kept, w)
+		}
+	}
+
+	return kept
+}
+
+func keywordMatches(keyword string, words []string) bool {
+	if strings.Contains(keyword, " ") {
+		phrase := tokenize(strings.TrimSuffix(keyword, "*"))
+		prefix := strings.HasSuffix(keyword, "*")
+		for i := 0; i+len(phrase) <= len(words); i++ {
+			matched := true
+			for j, part := range phrase {
+				last := j == len(phrase)-1
+				if words[i+j] != part && !(last && (prefix && strings.HasPrefix(words[i+j], part) || words[i+j] == part+"s")) {
+					matched = false
+					break
+				}
+			}
+			if matched {
+				return true
+			}
+		}
+		return false
+	}
+
+	if stem, ok := strings.CutSuffix(keyword, "*"); ok {
+		return slices.ContainsFunc(words, func(w string) bool { return strings.HasPrefix(w, stem) })
+	}
+
+	return slices.ContainsFunc(words, func(w string) bool {
+		return w == keyword || w == keyword+"s" || w == keyword+"es"
+	})
 }
