@@ -21,6 +21,7 @@ var All = []laravel.Command{
 	&Discover{},
 	&Check{},
 	&Recategorize{},
+	&LinkPorts{},
 	&Hide{},
 	&Show{},
 	&PortedFrom{},
@@ -89,6 +90,25 @@ func (*Recategorize) Run(ctx context.Context, c *console.Console) error {
 	}
 
 	c.Successf("Moved %d packages to a new category.", moved)
+
+	return nil
+}
+
+// LinkPorts links listed packages to the PHP packages their names point to.
+type LinkPorts struct{}
+
+func (*LinkPorts) Name() string { return "ferry:link-ports" }
+func (*LinkPorts) Description() string {
+	return "Link packages to the PHP package their name says they port, such as laravel-permission-go"
+}
+
+func (*LinkPorts) Run(ctx context.Context, c *console.Console) error {
+	linked, err := actions.LinkPorts(ctx)
+	if err != nil {
+		return err
+	}
+
+	c.Successf("Linked %d packages to their PHP originals.", linked)
 
 	return nil
 }
