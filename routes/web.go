@@ -13,6 +13,7 @@ import (
 	"app/handlers/home"
 	"app/handlers/packages"
 	"app/handlers/php"
+	"app/handlers/plan"
 	"app/handlers/portrequests"
 	"app/handlers/sitemap"
 )
@@ -30,6 +31,10 @@ func Web(route *routing.Router, cfg *config.Config) {
 	route.Get("/php", php.Index).Name("php.index")
 	route.Get("/php/{vendor}/{name}", php.Show).Name("php.show").
 		Middleware(middleware.ThrottlePerMinute(60).WithBucket("php"))
+
+	route.Get("/plan", plan.Show).Name("plan.show")
+	route.Post("/plan", plan.Create).Name("plan.create").
+		Middleware(middleware.ThrottlePerMinute(30).WithBucket("plan"))
 
 	route.Post("/port-requests", portrequests.Store).Name("port-requests.store").
 		Middleware(middleware.ThrottlePerHour(20).WithBucket("port-requests"))

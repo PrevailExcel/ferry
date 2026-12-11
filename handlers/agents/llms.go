@@ -53,6 +53,7 @@ func llms(r *web.Request, full bool) *web.Response {
 	fmt.Fprintf(&b, "- [MCP server](%s/agents): Streamable HTTP at %s/mcp, with search_packages, get_package, find_ports, plan_migration, list_categories and request_port tools\n", base, base)
 	fmt.Fprintf(&b, "- [JSON API](%s/agents#api): GET %s/api/packages?q=, %s/api/packages/{language}/{owner}/{name}, %s/api/ports?php_package=vendor/name, %s/api/categories\n", base, base, base, base, base)
 	fmt.Fprintf(&b, "- Lineage: GET %s/api/php/{vendor}/{name} for one PHP package and its ports, GET %s/api/lineage for the whole map, POST %s/api/migration-plan with {\"composer\": <composer.json>} to map an app's dependencies\n", base, base, base)
+	fmt.Fprintf(&b, "- [Check your app](%s/plan): a page where developers paste a composer.json and see what can move\n", base)
 	fmt.Fprintf(&b, "- [PHP package pages](%s/php): %s/php/{vendor}/{name} for any Composer package, also as Markdown with ?format=md\n", base, base)
 	fmt.Fprintf(&b, "- [Ferry agent skill](%s/skills/ferry/SKILL.md): teaches coding agents to check Ferry before writing a package\n", base)
 	fmt.Fprintf(&b, "- Any package page as Markdown: add ?format=md to its URL\n")

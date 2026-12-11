@@ -51,6 +51,7 @@ func Show(r *web.Request) *web.Response {
 		URLs: []entry{
 			{Loc: root + "/"},
 			{Loc: root + "/php"},
+			{Loc: root + "/plan"},
 			{Loc: root + "/packages"},
 			{Loc: root + "/packages?language=go"},
 			{Loc: root + "/packages?language=rust"},

@@ -12,6 +12,7 @@ import (
 
 	"app/actions"
 	"app/models"
+	"app/support/catalog"
 )
 
 // Base is the site's address, from APP_URL, so links agents receive are
@@ -92,8 +93,16 @@ type Ports struct {
 	Original   *Original `json:"original"`
 	Go         []Package `json:"go"`
 	Rust       []Package `json:"rust"`
+	BuiltIn    BuiltIns  `json:"built_in"`
 	Status     string    `json:"status"`
 	Requests   int64     `json:"port_requests"`
+}
+
+// BuiltIns are the framework features that do a PHP package's job, null
+// where the package needs a port.
+type BuiltIns struct {
+	Go   *catalog.BuiltIn `json:"go"`
+	Rust *catalog.BuiltIn `json:"rust"`
 }
 
 type Category struct {
@@ -182,8 +191,12 @@ func NewPorts(ports actions.Ports, base string) Ports {
 		URL:        base + "/php/" + ports.PhpPackage,
 		Go:         NewPackages(ports.Go, base),
 		Rust:       NewPackages(ports.Rust, base),
+		BuiltIn:    BuiltIns{Go: ports.GoBuiltIn(), Rust: ports.RustBuiltIn()},
 		Status:     LineageStatus(len(ports.Go) > 0, len(ports.Rust) > 0),
 		Requests:   ports.Requests,
+	}
+	if doc.Status == "not_ported" && (doc.BuiltIn.Go != nil || doc.BuiltIn.Rust != nil) {
+		doc.Status = "built_in"
 	}
 	if o := ports.Original; o != nil {
 		doc.Original = &Original{
@@ -243,8 +256,14 @@ func LineageMarkdown(p Ports) string {
 	}
 	b.WriteString("\n\n")
 
-	section := func(framework string, ports []Package) {
+	section := func(framework string, ports []Package, builtIn *catalog.BuiltIn) {
 		fmt.Fprintf(&b, "## %s\n\n", framework)
+		if builtIn != nil {
+			fmt.Fprintf(&b, "Built into %s, so no port is needed: %s.\n\n", framework, builtInLine(*builtIn))
+			if len(ports) == 0 {
+				return
+			}
+		}
 		if len(ports) == 0 {
 			fmt.Fprintf(&b, "No %s port is listed yet.\n\n", framework)
 			return
@@ -261,14 +280,25 @@ func LineageMarkdown(p Ports) string {
 			}
 		}
 	}
-	section("Laravel Go", p.Go)
-	section("Laravel Rust", p.Rust)
+	section("Laravel Go", p.Go, p.BuiltIn.Go)
+	section("Laravel Rust", p.Rust, p.BuiltIn.Rust)
 
 	if p.Requests > 0 {
 		fmt.Fprintf(&b, "%d developers have asked for a port on Ferry.\n", p.Requests)
 	}
 
 	return strings.TrimRight(b.String(), "\n") + "\n"
+}
+
+// builtInLine is a built-in feature as Markdown, without a full stop:
+// "[Search](https://laravel.com/go/docs/search). Ships with ..."
+func builtInLine(f catalog.BuiltIn) string {
+	line := fmt.Sprintf("[%s](%s)", f.Feature, f.Docs)
+	if f.Note != "" {
+		line += ". " + strings.TrimSuffix(f.Note, ".")
+	}
+
+	return line
 }
 
 func writeLineage(b *strings.Builder, p Package) {

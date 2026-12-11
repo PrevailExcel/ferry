@@ -69,13 +69,17 @@ var githubName = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,99}$`)
 var (
 	packagistLink = regexp.MustCompile(`(?i)packagist\.org/packages/([a-z0-9][a-z0-9_.-]*/[a-z0-9][a-z0-9_.-]*)`)
 	portOfPhrase  = regexp.MustCompile(`(?i)\bport(?:ed)?\s+(?:of|from)\s+(?:the\s+)?(?:php\s+package\s+)?\[?` + "`?" + `([a-z0-9][a-z0-9_.-]*/[a-z0-9][a-z0-9_.-]*)`)
-	githubLink    = regexp.MustCompile(`(?i)github\.com/([a-z0-9][a-z0-9_.-]*/[a-z0-9][a-z0-9_.-]*)`)
+	// "port of [Laravel Sanctum](https://github.com/laravel/sanctum)"
+	portOfLink = regexp.MustCompile(`(?i)\bport(?:ed)?\s+(?:of|from)\s+(?:the\s+)?\[[^\]\n]{1,80}\]\(https?://(?:www\.)?github\.com/([a-z0-9][a-z0-9_.-]*/[a-z0-9][a-z0-9_.-]*)`)
+	githubLink = regexp.MustCompile(`(?i)github\.com/([a-z0-9][a-z0-9_.-]*/[a-z0-9][a-z0-9_.-]*)`)
 )
 
 // DetectPortedFrom finds the PHP package a repository says it ports, from a
 // Packagist link or a phrase like "port of spatie/laravel-permission" in its
 // description or README. When the phrase links to GitHub rather than naming
 // the package, the GitHub repository's name stands in for the package.
+// Laravel's own packages are often called by their product name, so "port of
+// Laravel Sanctum" counts too.
 func DetectPortedFrom(self Repository, texts ...string) string {
 	for _, text := range texts {
 		if m := packagistLink.FindStringSubmatch(text); m != nil && !isSelf(self, m[1]) {
@@ -97,11 +101,44 @@ func DetectPortedFrom(self Repository, texts ...string) string {
 		}
 		name = strings.TrimSuffix(strings.TrimRight(name, ".,)`]"), ".git")
 		if !isSelf(self, name) {
-			return strings.ToLower(name)
+			return composerNameOf(name)
+		}
+	}
+
+	for _, text := range texts {
+		if m := portOfLink.FindStringSubmatch(text); m != nil && !isSelf(self, m[1]) {
+			return composerNameOf(strings.TrimSuffix(m[1], ".git"))
+		}
+	}
+
+	for _, text := range texts {
+		for _, phrase := range firstPartyPhrases {
+			if m := phrase.FindStringSubmatch(text); m != nil {
+				return "laravel/" + strings.ToLower(m[1])
+			}
 		}
 	}
 
 	return ""
+}
+
+// renamedOnPackagist are popular PHP packages whose GitHub repository and
+// Composer name differ.
+var renamedOnPackagist = map[string]string{
+	"archtechx/tenancy":                "stancl/tenancy",
+	"filamentphp/filament":             "filament/filament",
+	"spartnernl/laravel-excel":         "maatwebsite/excel",
+	"thephpleague/flysystem-aws-s3-v3": "league/flysystem-aws-s3-v3",
+}
+
+// composerNameOf turns a GitHub repository's name into its Composer name.
+func composerNameOf(repository string) string {
+	name := strings.ToLower(repository)
+	if composer, ok := renamedOnPackagist[name]; ok {
+		return composer
+	}
+
+	return name
 }
 
 func isSelf(self Repository, name string) bool {

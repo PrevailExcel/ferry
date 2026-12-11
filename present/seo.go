@@ -9,6 +9,7 @@ import (
 
 	"app/actions"
 	"app/models"
+	"app/support/catalog"
 )
 
 // Answer is a question people ask search engines and AI assistants, with
@@ -175,11 +176,11 @@ func LineageSchemas(ports actions.Ports, base string) []head.Schema {
 func LineageAnswers(ports actions.Ports) []Answer {
 	php := ports.PhpPackage
 	answers := []Answer{
-		languageAnswer(php, "Laravel Go", ports.Go, ports.Requests),
-		languageAnswer(php, "Laravel Rust", ports.Rust, ports.Requests),
+		languageAnswer(php, "Laravel Go", ports.Go, ports.GoBuiltIn(), ports.Requests),
+		languageAnswer(php, "Laravel Rust", ports.Rust, ports.RustBuiltIn(), ports.Requests),
 	}
 
-	if len(ports.Go)+len(ports.Rust) == 0 {
+	if len(ports.Go)+len(ports.Rust) == 0 && ports.GoBuiltIn() == nil && ports.RustBuiltIn() == nil {
 		answers = append(answers, Answer{
 			Question: fmt.Sprintf("How do I get %s ported to Go or Rust?", php),
 			Answer:   "Request a port on Ferry so package authors can see it's wanted, or port it yourself and add a ferry.json naming " + php + " so Ferry lists it here.",
@@ -189,8 +190,16 @@ func LineageAnswers(ports actions.Ports) []Answer {
 	return answers
 }
 
-func languageAnswer(php, framework string, ports []models.Package, requests int64) Answer {
+func languageAnswer(php, framework string, ports []models.Package, builtIn *catalog.BuiltIn, requests int64) Answer {
 	question := fmt.Sprintf("Is there a %s version of %s?", framework, php)
+	if builtIn != nil {
+		answer := fmt.Sprintf("You don't need one. %s has this built in: see %s in its docs.", framework, builtIn.Feature)
+		if builtIn.Note != "" {
+			answer += " " + builtIn.Note
+		}
+
+		return Answer{Question: question, Answer: answer}
+	}
 	if len(ports) == 0 {
 		answer := fmt.Sprintf("Not yet. Ferry lists no %s port of %s.", framework, php)
 		if requests > 0 {

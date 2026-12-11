@@ -136,6 +136,17 @@ type Ports struct {
 	Requests   int64
 }
 
+// GoBuiltIn is the Laravel Go feature that does this package's job, or nil.
+func (p Ports) GoBuiltIn() *catalog.BuiltIn {
+	return catalog.FindBuiltIn(p.PhpPackage, catalog.Go)
+}
+
+// RustBuiltIn is the Laravel Rust feature that does this package's job, or
+// nil.
+func (p Ports) RustBuiltIn() *catalog.BuiltIn {
+	return catalog.FindBuiltIn(p.PhpPackage, catalog.Rust)
+}
+
 // FindPorts loads a PHP package's lineage from what Ferry already knows.
 func FindPorts(ctx context.Context, phpPackage string) (Ports, error) {
 	ports := Ports{PhpPackage: phpPackage}

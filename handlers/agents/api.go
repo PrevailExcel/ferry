@@ -3,6 +3,7 @@ package agents
 import (
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -162,7 +163,7 @@ func LineageIndex(r *web.Request) *web.Response {
 	}
 
 	docs := present.NewLineage(all, present.Base(r))
-	counts := map[string]int{"go_and_rust": 0, "go_only": 0, "rust_only": 0, "not_ported": 0}
+	counts := map[string]int{"go_and_rust": 0, "go_only": 0, "rust_only": 0, "built_in": 0, "not_ported": 0}
 	for _, d := range docs {
 		counts[d.Status]++
 	}
@@ -273,6 +274,14 @@ func MigrationPlan(r *web.Request) *web.Response {
 // first, then require-dev, each sorted by name. It accepts the document as
 // a JSON object or as a JSON string holding it.
 func ComposerPackages(raw json.RawMessage) ([]string, error) {
+	require, dev, err := ComposerRequirements(raw)
+
+	return append(require, dev...), err
+}
+
+// ComposerRequirements is ComposerPackages with require and require-dev kept
+// apart.
+func ComposerRequirements(raw json.RawMessage) (require, dev []string, err error) {
 	var text string
 	if json.Unmarshal(raw, &text) == nil {
 		raw = json.RawMessage(text)
@@ -283,18 +292,8 @@ func ComposerPackages(raw json.RawMessage) ([]string, error) {
 		RequireDev map[string]string `json:"require-dev"`
 	}
 	if err := json.Unmarshal(raw, &composer); err != nil {
-		return nil, errors.New("composer isn't a valid composer.json document")
+		return nil, nil, errors.New("composer isn't a valid composer.json document")
 	}
 
-	var names []string
-	for _, section := range []map[string]string{composer.Require, composer.RequireDev} {
-		keys := make([]string, 0, len(section))
-		for name := range section {
-			keys = append(keys, name)
-		}
-		slices.Sort(keys)
-		names = append(names, keys...)
-	}
-
-	return names, nil
+	return slices.Sorted(maps.Keys(composer.Require)), slices.Sorted(maps.Keys(composer.RequireDev)), nil
 }

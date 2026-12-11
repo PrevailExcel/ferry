@@ -87,10 +87,17 @@
                 </a>
                 {{end}}
                 {{if and $p.PortedFrom (not .Siblings)}}
+                {{with $p.OtherBuiltIn}}
+                <a class="lang-box" href="{{.Docs}}">
+                    <span class="lang-label">{{if $p.IsGo}}Laravel Rust{{else}}Laravel Go{{end}}</span>
+                    <span>Built in: {{.Feature}}</span>
+                </a>
+                {{else}}
                 <a class="lang-box lang-missing" href="/php/{{$p.PortedFrom}}">
                     <span class="lang-label">{{if $p.IsGo}}Laravel Rust{{else}}Laravel Go{{end}}</span>
                     <span>Not ported yet. Request it or port it.</span>
                 </a>
+                {{end}}
                 {{end}}
             </div>
 

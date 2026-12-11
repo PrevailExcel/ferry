@@ -46,7 +46,7 @@ func Show(r *web.Request) *web.Response {
 	// Any Packagist name has a page, so an unported package nobody has asked
 	// about stays out of search indexes until it has something to show.
 	robots := ""
-	if len(ports.Go)+len(ports.Rust) == 0 && ports.Requests == 0 {
+	if len(ports.Go)+len(ports.Rust) == 0 && ports.Requests == 0 && ports.GoBuiltIn() == nil && ports.RustBuiltIn() == nil {
 		robots = "noindex, follow"
 	}
 
@@ -63,6 +63,8 @@ func Show(r *web.Request) *web.Response {
 
 func lineageDescription(p actions.Ports) string {
 	switch {
+	case p.GoBuiltIn() != nil && p.RustBuiltIn() != nil:
+		return "Laravel Go and Laravel Rust do what " + p.PhpPackage + " does out of the box. See which feature replaces it."
 	case len(p.Go) > 0 && len(p.Rust) > 0:
 		return p.PhpPackage + " has ports for Laravel Go and Laravel Rust. Compare them, see which are official, and install one."
 	case len(p.Go) > 0:
@@ -89,9 +91,12 @@ func Index(r *web.Request) *web.Response {
 
 	var page IndexPage
 	for _, p := range all {
-		if len(p.Go) > 0 || len(p.Rust) > 0 {
+		switch {
+		case len(p.Go) > 0 || len(p.Rust) > 0:
 			page.Ported = append(page.Ported, p)
-		} else {
+		case p.GoBuiltIn() != nil && p.RustBuiltIn() != nil:
+			// Asked for before Ferry knew both frameworks have it built in.
+		default:
 			page.Wanted = append(page.Wanted, p)
 		}
 	}

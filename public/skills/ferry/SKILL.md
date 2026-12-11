@@ -16,7 +16,7 @@ Ferry (https://ferrypkg.xyz) is the directory of packages and agent skills for L
 
 ## Migrating a Laravel PHP app
 
-Call `plan_migration` with the contents of the app's `composer.json` (as `composer_json`) and `target` set to `go` or `rust`. Without MCP, `POST https://ferrypkg.xyz/api/migration-plan` with `{"target": "go", "composer": <composer.json>}`. For each dependency you get the recommended port, the alternatives, and the features the port's author says are missing. Show the user the coverage summary and the missing features before you start, and plan to write what has no port.
+Call `plan_migration` with the contents of the app's `composer.json` (as `composer_json`) and `target` set to `go` or `rust`. Without MCP, `POST https://ferrypkg.xyz/api/migration-plan` with `{"target": "go", "composer": <composer.json>}`. For each dependency you get the recommended port, the alternatives, and the features the port's author says are missing. When `built_in` is set, the framework already does that package's job: use the feature it names and don't look for a port. Show the user the coverage summary and the missing features before you start, and plan to write what has no port.
 
 ## Steps
 

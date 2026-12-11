@@ -130,6 +130,11 @@ func TestPortCandidates(t *testing.T) {
 		"someone/go-thing":                     {"someone/thing"},
 		"PrevailExcel/laravel-go-paystack":     {"prevailexcel/laravel-paystack"},
 		"rivervo/laravel-permission":           nil,
+		"orhan17/laravel-sanctum-go":           {"orhan17/laravel-sanctum", "laravel/sanctum"},
+		"runforyou-ai/laravel-go-sanctum":      {"runforyou-ai/laravel-sanctum", "laravel/sanctum"},
+		"rivervo/laravel-sanctum":              {"laravel/sanctum"},
+		"someone/laravel-scout-elastic-go":     {"someone/laravel-scout-elastic"},
+		"someone/pulse-go":                     {"someone/pulse"},
 		"someone/gopher":                       nil,
 	}
 	for full, want := range cases {

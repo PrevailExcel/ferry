@@ -1,0 +1,1371 @@
+diff --git a/AGENTS.md b/AGENTS.md
+index db8ba06..60fb7be 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -4,12 +4,12 @@ # Ferry
+ 
+ ## Layout
+ 
+-- `support/catalog/` — the rules for recognising packages and skills (go.mod and Cargo.toml parsing, SKILL.md front matter, GitHub URLs, PHP origins, categories) and for lineage (Composer names, official ports, maintenance, ferry.json). Standard library only.
++- `support/catalog/` — the rules for recognising packages and skills (go.mod and Cargo.toml parsing, SKILL.md front matter, GitHub URLs, PHP origins, categories) and for lineage (Composer names, official ports, features built into the framework, maintenance, ferry.json). Standard library only.
+ - `support/mcp/` — a stateless Model Context Protocol server over Streamable HTTP (JSON-RPC framing, tools/list, tools/call). Standard library only.
+ - `present/` — turns listings into JSON documents and Markdown, shared by the API, the MCP tools, llms.txt and `?format=md` pages, including lineage and migration plans.
+ - `actions/` — importing a repository (its skills and ferry.json), reading PHP originals from Packagist, discovering new packages on crates.io and GitHub, lineage and migration plans, and the directory queries every interface shares.
+ - `jobs/` — `ImportRepository`, `DiscoverPackages` (hourly), `SyncPackages` (daily).
+-- `handlers/` — `home`, `packages` (browse, show, submit), `php` (lineage pages for PHP originals), `portrequests`, `sitemap`, and `agents` (MCP endpoint, JSON API, llms.txt, the For agents page).
++- `handlers/` — `home`, `packages` (browse, show, submit), `php` (lineage pages for PHP originals), `plan` (paste a composer.json), `portrequests`, `sitemap`, and `agents` (MCP endpoint, JSON API, llms.txt, the For agents page).
+ - `commands/` — `ferry:*` console commands and the schedule.
+ - `deploy/` — systemd units, cron entry, nginx site and deploy script for a VPS.
+ 
+diff --git a/README.md b/README.md
+index 3497147..1ad604d 100644
+--- a/README.md
++++ b/README.md
+@@ -18,8 +18,9 @@ ## How Ferry finds packages
+ ## Lineage
+ 
+ - **PHP originals.** Every PHP package has a page at `/php/{vendor}/{name}`, read from Packagist on demand and refreshed daily, showing its Go and Rust ports side by side, or a request button where there are none. Searching for a Composer name opens that page.
+-- **Ports.** A package counts as a port when its `ferry.json` says so, or its description or README links to Packagist or says "port of vendor/package". Submitters can also name the PHP package, and you can set it by hand (below).
++- **Ports.** A package counts as a port when its `ferry.json` says so, or its description or README links to Packagist, says "port of vendor/package", or links a title to the original's GitHub repository. Laravel's own packages are also recognised by product name, such as "port of Laravel Sanctum" or a repository called `laravel-sanctum-go`. After changing these rules, run `ferry:link-ports` to link packages already listed. Submitters can also name the PHP package, and you can set it by hand (below).
+ - **Official or community.** A port is official when its GitHub owner is the PHP package's GitHub owner or Composer vendor. Ferry works this out itself; nobody can claim it.
++- **Built in.** Some PHP packages need no port because the framework does their job: Inertia, Socialite, Scout, Pennant and a few others. The list is in `support/catalog/builtin.go`. Add to it only what the framework's docs cover.
+ - **Parity.** Port authors declare how complete a port is in `ferry.json` at the repository root:
+ 
+   ```json
+@@ -29,6 +30,10 @@ ## Lineage
+   `parity` is `complete`, `partial` or `early`. A malformed file is reported on the package page rather than failing the import.
+ - **Maintenance.** Active (activity in the last 90 days), quiet (the last year), stale, or archived, from the latest push or release.
+ 
++## Check your app
++
++`/plan` takes a pasted `composer.json` and shows which packages have a port, which are built into the framework, and which have neither. The file is read to build the page and isn't stored.
++
+ ## For agents
+ 
+ | Interface | Address |
+@@ -71,6 +76,7 @@ ## Commands
+ | `ferry:discover` | Runs discovery now instead of waiting for the hour |
+ | `ferry:hide <repo>` | Takes a package off the site; discovery won't re-list it |
+ | `ferry:show <repo>` | Lists a hidden package again |
++| `ferry:link-ports` | Links listed packages to the PHP package their name says they port |
+ | `ferry:ported-from <repo> <vendor/package>` | Records which PHP package a package ports |
+ 
+ ## Deploying to a VPS
+diff --git a/actions/directory.go b/actions/directory.go
+index b1bea88..05fcb53 100644
+--- a/actions/directory.go
++++ b/actions/directory.go
+@@ -136,6 +136,17 @@ type Ports struct {
+ 	Requests   int64
+ }
+ 
++// GoBuiltIn is the Laravel Go feature that does this package's job, or nil.
++func (p Ports) GoBuiltIn() *catalog.BuiltIn {
++	return catalog.FindBuiltIn(p.PhpPackage, catalog.Go)
++}
++
++// RustBuiltIn is the Laravel Rust feature that does this package's job, or
++// nil.
++func (p Ports) RustBuiltIn() *catalog.BuiltIn {
++	return catalog.FindBuiltIn(p.PhpPackage, catalog.Rust)
++}
++
+ // FindPorts loads a PHP package's lineage from what Ferry already knows.
+ func FindPorts(ctx context.Context, phpPackage string) (Ports, error) {
+ 	ports := Ports{PhpPackage: phpPackage}
+diff --git a/handlers/agents/api.go b/handlers/agents/api.go
+index 294616a..bde5fc3 100644
+--- a/handlers/agents/api.go
++++ b/handlers/agents/api.go
+@@ -3,6 +3,7 @@
+ import (
+ 	"encoding/json"
+ 	"errors"
++	"maps"
+ 	"net/http"
+ 	"net/url"
+ 	"slices"
+@@ -162,7 +163,7 @@ func LineageIndex(r *web.Request) *web.Response {
+ 	}
+ 
+ 	docs := present.NewLineage(all, present.Base(r))
+-	counts := map[string]int{"go_and_rust": 0, "go_only": 0, "rust_only": 0, "not_ported": 0}
++	counts := map[string]int{"go_and_rust": 0, "go_only": 0, "rust_only": 0, "built_in": 0, "not_ported": 0}
+ 	for _, d := range docs {
+ 		counts[d.Status]++
+ 	}
+@@ -273,6 +274,14 @@ func MigrationPlan(r *web.Request) *web.Response {
+ // first, then require-dev, each sorted by name. It accepts the document as
+ // a JSON object or as a JSON string holding it.
+ func ComposerPackages(raw json.RawMessage) ([]string, error) {
++	require, dev, err := ComposerRequirements(raw)
++
++	return append(require, dev...), err
++}
++
++// ComposerRequirements is ComposerPackages with require and require-dev kept
++// apart.
++func ComposerRequirements(raw json.RawMessage) (require, dev []string, err error) {
+ 	var text string
+ 	if json.Unmarshal(raw, &text) == nil {
+ 		raw = json.RawMessage(text)
+@@ -283,18 +292,8 @@ func ComposerPackages(raw json.RawMessage) ([]string, error) {
+ 		RequireDev map[string]string `json:"require-dev"`
+ 	}
+ 	if err := json.Unmarshal(raw, &composer); err != nil {
+-		return nil, errors.New("composer isn't a valid composer.json document")
+-	}
+-
+-	var names []string
+-	for _, section := range []map[string]string{composer.Require, composer.RequireDev} {
+-		keys := make([]string, 0, len(section))
+-		for name := range section {
+-			keys = append(keys, name)
+-		}
+-		slices.Sort(keys)
+-		names = append(names, keys...)
++		return nil, nil, errors.New("composer isn't a valid composer.json document")
+ 	}
+ 
+-	return names, nil
++	return slices.Sorted(maps.Keys(composer.Require)), slices.Sorted(maps.Keys(composer.RequireDev)), nil
+ }
+diff --git a/handlers/agents/llms.go b/handlers/agents/llms.go
+index 5b7dab6..02c6ff8 100644
+--- a/handlers/agents/llms.go
++++ b/handlers/agents/llms.go
+@@ -53,6 +53,7 @@ func llms(r *web.Request, full bool) *web.Response {
+ 	fmt.Fprintf(&b, "- [MCP server](%s/agents): Streamable HTTP at %s/mcp, with search_packages, get_package, find_ports, plan_migration, list_categories and request_port tools\n", base, base)
+ 	fmt.Fprintf(&b, "- [JSON API](%s/agents#api): GET %s/api/packages?q=, %s/api/packages/{language}/{owner}/{name}, %s/api/ports?php_package=vendor/name, %s/api/categories\n", base, base, base, base, base)
+ 	fmt.Fprintf(&b, "- Lineage: GET %s/api/php/{vendor}/{name} for one PHP package and its ports, GET %s/api/lineage for the whole map, POST %s/api/migration-plan with {\"composer\": <composer.json>} to map an app's dependencies\n", base, base, base)
++	fmt.Fprintf(&b, "- [Check your app](%s/plan): a page where developers paste a composer.json and see what can move\n", base)
+ 	fmt.Fprintf(&b, "- [PHP package pages](%s/php): %s/php/{vendor}/{name} for any Composer package, also as Markdown with ?format=md\n", base, base)
+ 	fmt.Fprintf(&b, "- [Ferry agent skill](%s/skills/ferry/SKILL.md): teaches coding agents to check Ferry before writing a package\n", base)
+ 	fmt.Fprintf(&b, "- Any package page as Markdown: add ?format=md to its URL\n")
+diff --git a/handlers/agents/mcp.go b/handlers/agents/mcp.go
+index 28ce0ea..74fa9b3 100644
+--- a/handlers/agents/mcp.go
++++ b/handlers/agents/mcp.go
+@@ -116,7 +116,8 @@ func MCP(r *web.Request) *web.Response {
+ 				"original":      map[string]any{"type": []string{"object", "null"}},
+ 				"go":            map[string]any{"type": "array", "items": map[string]any{"type": "object"}},
+ 				"rust":          map[string]any{"type": "array", "items": map[string]any{"type": "object"}},
+-				"status":        enum("Which languages the package has reached.", "go_and_rust", "go_only", "rust_only", "not_ported"),
++				"built_in":      map[string]any{"type": "object", "description": "The framework feature that does the package's job, per language, or null."},
++				"status":        enum("Which languages the package has reached.", "go_and_rust", "go_only", "rust_only", "built_in", "not_ported"),
+ 				"port_requests": map[string]any{"type": "integer"},
+ 			}, "php_package", "go", "rust", "status", "port_requests"),
+ 			Handler: findPorts,
+@@ -126,7 +127,7 @@ func MCP(r *web.Request) *web.Response {
+ 			Title: "Plan a migration from Laravel PHP",
+ 			Description: "Map a Laravel PHP app's Composer dependencies to Laravel Go or Laravel Rust in one call. " +
+ 				"Pass the package names from composer.json's require (and require-dev if relevant). For each one it returns the recommended port in the target language (official and maintained first, then by stars), the alternatives, and what's missing, and it summarises how much of the app can be moved with existing packages. " +
+-				"Platform requirements such as php and ext-* are skipped. laravel/framework itself maps to the framework, not a package.",
++				"Platform requirements such as php and ext-* are skipped. laravel/framework itself maps to the framework, not a package. A dependency the framework replaces, such as inertiajs/inertia-laravel, has built_in set and needs no port.",
+ 			ReadOnly:   true,
+ 			Idempotent: true,
+ 			InputSchema: object(map[string]any{
+@@ -301,7 +302,7 @@ func findPorts(ctx context.Context, args json.RawMessage) (mcp.Result, error) {
+ 	doc := present.NewPorts(ports, present.Base(ctx))
+ 
+ 	text := present.LineageMarkdown(doc)
+-	if len(doc.Go) == 0 || len(doc.Rust) == 0 {
++	if (len(doc.Go) == 0 && doc.BuiltIn.Go == nil) || (len(doc.Rust) == 0 && doc.BuiltIn.Rust == nil) {
+ 		text += "\nCall request_port if the user needs a port that doesn't exist yet.\n"
+ 	}
+ 
+diff --git a/handlers/home/home.go b/handlers/home/home.go
+index 2c8e861..b565d87 100644
+--- a/handlers/home/home.go
++++ b/handlers/home/home.go
+@@ -31,6 +31,17 @@ type Port struct {
+ 	Rust       *models.Package
+ }
+ 
++// GoBuiltIn is the Laravel Go feature that makes a port unnecessary, or nil.
++func (p Port) GoBuiltIn() *catalog.BuiltIn {
++	return catalog.FindBuiltIn(p.PhpPackage, catalog.Go)
++}
++
++// RustBuiltIn is the Laravel Rust feature that makes a port unnecessary, or
++// nil.
++func (p Port) RustBuiltIn() *catalog.BuiltIn {
++	return catalog.FindBuiltIn(p.PhpPackage, catalog.Rust)
++}
++
+ func (p Port) stars() int64 {
+ 	var stars int64
+ 	if p.Go != nil {
+diff --git a/handlers/php/php.go b/handlers/php/php.go
+index 546802f..29206db 100644
+--- a/handlers/php/php.go
++++ b/handlers/php/php.go
+@@ -46,7 +46,7 @@ func Show(r *web.Request) *web.Response {
+ 	// Any Packagist name has a page, so an unported package nobody has asked
+ 	// about stays out of search indexes until it has something to show.
+ 	robots := ""
+-	if len(ports.Go)+len(ports.Rust) == 0 && ports.Requests == 0 {
++	if len(ports.Go)+len(ports.Rust) == 0 && ports.Requests == 0 && ports.GoBuiltIn() == nil && ports.RustBuiltIn() == nil {
+ 		robots = "noindex, follow"
+ 	}
+ 
+@@ -63,6 +63,8 @@ func Show(r *web.Request) *web.Response {
+ 
+ func lineageDescription(p actions.Ports) string {
+ 	switch {
++	case p.GoBuiltIn() != nil && p.RustBuiltIn() != nil:
++		return "Laravel Go and Laravel Rust do what " + p.PhpPackage + " does out of the box. See which feature replaces it."
+ 	case len(p.Go) > 0 && len(p.Rust) > 0:
+ 		return p.PhpPackage + " has ports for Laravel Go and Laravel Rust. Compare them, see which are official, and install one."
+ 	case len(p.Go) > 0:
+@@ -89,9 +91,12 @@ func Index(r *web.Request) *web.Response {
+ 
+ 	var page IndexPage
+ 	for _, p := range all {
+-		if len(p.Go) > 0 || len(p.Rust) > 0 {
++		switch {
++		case len(p.Go) > 0 || len(p.Rust) > 0:
+ 			page.Ported = append(page.Ported, p)
+-		} else {
++		case p.GoBuiltIn() != nil && p.RustBuiltIn() != nil:
++			// Asked for before Ferry knew both frameworks have it built in.
++		default:
+ 			page.Wanted = append(page.Wanted, p)
+ 		}
+ 	}
+diff --git a/handlers/plan/plan.go b/handlers/plan/plan.go
+new file mode 100644
+index 0000000..6fc9a66
+--- /dev/null
++++ b/handlers/plan/plan.go
+@@ -0,0 +1,82 @@
++// Package plan serves the page where developers paste their composer.json
++// and see what they can move to Laravel Go and Laravel Rust.
++package plan
++
++import (
++	"encoding/json"
++	"net/http"
++	"strings"
++
++	"go.laravel.com/head"
++	"go.laravel.com/web"
++
++	"app/actions"
++	"app/handlers/agents"
++	"app/present"
++)
++
++type Form struct {
++	Composer string `json:"composer"`
++	Dev      string `json:"dev"`
++}
++
++type Page struct {
++	Form  Form
++	Error string
++	Plan  *present.Plan
++	// Cut is how many dependencies were left out of an unusually long file.
++	Cut int
++}
++
++// Show answers GET /plan: the empty form.
++func Show(r *web.Request) *web.Response {
++	return page(r, Page{})
++}
++
++// Create answers POST /plan. It renders the plan in the response instead of
++// redirecting, so the pasted file never reaches the session, the database or
++// a URL.
++func Create(r *web.Request) *web.Response {
++	form, err := r.Bind[Form]()
++	if err != nil {
++		return web.Fail(err)
++	}
++
++	invalid := func(message string) *web.Response {
++		return page(r, Page{Form: form, Error: message}).WithStatus(http.StatusUnprocessableEntity)
++	}
++	if strings.TrimSpace(form.Composer) == "" {
++		return invalid("Paste the contents of your composer.json.")
++	}
++
++	packages, dev, err := agents.ComposerRequirements(json.RawMessage(form.Composer))
++	if err != nil {
++		return invalid("That isn't valid JSON. Paste the whole composer.json, from the first { to the last }.")
++	}
++	if form.Dev != "" {
++		packages = append(packages, dev...)
++	}
++	if len(packages) == 0 {
++		return invalid("No packages found. Check that the file has a require section, and that it's composer.json and not composer.lock.")
++	}
++
++	plan, err := agents.BuildPlan(r, packages, "")
++	if err != nil {
++		return web.Fail(err)
++	}
++
++	return page(r, Page{
++		Form: form,
++		Plan: &plan,
++		Cut:  max(0, len(packages)-len(plan.Skipped)-actions.MaxMigrationPackages),
++	})
++}
++
++func page(r *web.Request, p Page) *web.Response {
++	head.Merge(r, head.Head{
++		Title:       "Can your Laravel app move to Go or Rust? Check your composer.json",
++		Description: "Paste your composer.json and see which packages have a Laravel Go or Laravel Rust port, which are built into the framework, and which would hold you back.",
++	})
++
++	return web.View("plan.show", p)
++}
+diff --git a/handlers/sitemap/sitemap.go b/handlers/sitemap/sitemap.go
+index aabf4d1..a871dd3 100644
+--- a/handlers/sitemap/sitemap.go
++++ b/handlers/sitemap/sitemap.go
+@@ -51,6 +51,7 @@ func Show(r *web.Request) *web.Response {
+ 		URLs: []entry{
+ 			{Loc: root + "/"},
+ 			{Loc: root + "/php"},
++			{Loc: root + "/plan"},
+ 			{Loc: root + "/packages"},
+ 			{Loc: root + "/packages?language=go"},
+ 			{Loc: root + "/packages?language=rust"},
+diff --git a/models/package.go b/models/package.go
+index f4548f9..7cb7a40 100644
+--- a/models/package.go
++++ b/models/package.go
+@@ -148,6 +148,19 @@ func (p Package) PhpPath() string {
+ 	return "/php/" + *p.PortedFrom
+ }
+ 
++// OtherBuiltIn is the feature of the other framework that does the PHP
++// original's job, or nil.
++func (p Package) OtherBuiltIn() *catalog.BuiltIn {
++	if p.PortedFrom == nil {
++		return nil
++	}
++	if p.IsGo() {
++		return catalog.FindBuiltIn(*p.PortedFrom, catalog.Rust)
++	}
++
++	return catalog.FindBuiltIn(*p.PortedFrom, catalog.Go)
++}
++
+ func (p Package) IsSkill() bool {
+ 	return p.Kind == SkillKind
+ }
+diff --git a/present/plan.go b/present/plan.go
+index b2f71c1..3bc0a71 100644
+--- a/present/plan.go
++++ b/present/plan.go
+@@ -7,6 +7,7 @@
+ 	"strings"
+ 
+ 	"app/actions"
++	"app/support/catalog"
+ )
+ 
+ // Plan maps a PHP app's Composer dependencies to Laravel Go and Laravel Rust.
+@@ -29,9 +30,27 @@ type LangCoverage struct {
+ 	Ported   int      `json:"ported"`
+ 	Official int      `json:"official"`
+ 	Complete int      `json:"complete"`
++	BuiltIn  int      `json:"built_in"`
+ 	Missing  []string `json:"missing"`
+ }
+ 
++// Covered is how many packages need no new code: ported, or built into the
++// framework.
++func (c LangCoverage) Covered() int {
++	return c.Ported + c.BuiltIn
++}
++
++// Community is how many of the recommended ports aren't official.
++func (c LangCoverage) Community() int {
++	return c.Ported - c.Official
++}
++
++// Movable is how many packages a migration has to deal with, leaving out the
++// framework itself.
++func (s PlanSummary) Movable() int {
++	return s.Total - s.Framework
++}
++
+ type PlanEntry struct {
+ 	PhpPackage string  `json:"php_package"`
+ 	URL        string  `json:"url"`
+@@ -42,10 +61,12 @@ type PlanEntry struct {
+ 	Requests   int64   `json:"port_requests"`
+ }
+ 
+-// Choice is the port Ferry recommends in one language and the others.
++// Choice is the port Ferry recommends in one language and the others, or
++// the framework feature that makes a port unnecessary.
+ type Choice struct {
+-	Recommended  *Package  `json:"recommended"`
+-	Alternatives []Package `json:"alternatives"`
++	BuiltIn      *catalog.BuiltIn `json:"built_in"`
++	Recommended  *Package         `json:"recommended"`
++	Alternatives []Package        `json:"alternatives"`
+ }
+ 
+ // Packages that are the framework itself, rather than something to port.
+@@ -88,10 +109,12 @@ func NewPlan(resolved []actions.Ports, skipped []string, target, base string) Pl
+ 
+ 		if wantGo {
+ 			entry.Go = choose(doc.Go)
++			entry.Go.BuiltIn = doc.BuiltIn.Go
+ 			cover(plan.Summary.Go, entry.Go, doc.PhpPackage)
+ 		}
+ 		if wantRust {
+ 			entry.Rust = choose(doc.Rust)
++			entry.Rust.BuiltIn = doc.BuiltIn.Rust
+ 			cover(plan.Summary.Rust, entry.Rust, doc.PhpPackage)
+ 		}
+ 		plan.Packages = append(plan.Packages, entry)
+@@ -101,6 +124,10 @@ func NewPlan(resolved []actions.Ports, skipped []string, target, base string) Pl
+ }
+ 
+ func cover(c *LangCoverage, choice *Choice, php string) {
++	if choice.BuiltIn != nil {
++		c.BuiltIn++
++		return
++	}
+ 	if choice.Recommended == nil {
+ 		c.Missing = append(c.Missing, php)
+ 		return
+@@ -179,7 +206,6 @@ func PlanMarkdown(plan Plan) string {
+ 	var b strings.Builder
+ 
+ 	b.WriteString("# Migration plan\n\n")
+-	movable := plan.Summary.Total - plan.Summary.Framework
+ 	for _, lang := range []struct {
+ 		name string
+ 		c    *LangCoverage
+@@ -187,7 +213,11 @@ func PlanMarkdown(plan Plan) string {
+ 		if lang.c == nil {
+ 			continue
+ 		}
+-		fmt.Fprintf(&b, "- %s: %d of %d packages have a port (%d official, %d declared complete).\n", lang.name, lang.c.Ported, movable, lang.c.Official, lang.c.Complete)
++		fmt.Fprintf(&b, "- %s: %d of %d packages have a port (%d official, %d declared complete).", lang.name, lang.c.Ported, plan.Summary.Movable(), lang.c.Official, lang.c.Complete)
++		if lang.c.BuiltIn > 0 {
++			fmt.Fprintf(&b, " %d more are built into the framework.", lang.c.BuiltIn)
++		}
++		b.WriteString("\n")
+ 	}
+ 	if plan.Summary.Framework > 0 {
+ 		fmt.Fprintf(&b, "- %d belong to the framework itself.\n", plan.Summary.Framework)
+@@ -219,6 +249,10 @@ func writeChoice(b *strings.Builder, framework string, c *Choice) {
+ 	if c == nil {
+ 		return
+ 	}
++	if c.BuiltIn != nil {
++		fmt.Fprintf(b, "- %s: built in, no port needed. %s.\n", framework, builtInLine(*c.BuiltIn))
++		return
++	}
+ 	if c.Recommended == nil {
+ 		fmt.Fprintf(b, "- %s: no port yet.\n", framework)
+ 		return
+diff --git a/present/present.go b/present/present.go
+index 7180ead..6911ff7 100644
+--- a/present/present.go
++++ b/present/present.go
+@@ -12,6 +12,7 @@
+ 
+ 	"app/actions"
+ 	"app/models"
++	"app/support/catalog"
+ )
+ 
+ // Base is the site's address, from APP_URL, so links agents receive are
+@@ -92,10 +93,18 @@ type Ports struct {
+ 	Original   *Original `json:"original"`
+ 	Go         []Package `json:"go"`
+ 	Rust       []Package `json:"rust"`
++	BuiltIn    BuiltIns  `json:"built_in"`
+ 	Status     string    `json:"status"`
+ 	Requests   int64     `json:"port_requests"`
+ }
+ 
++// BuiltIns are the framework features that do a PHP package's job, null
++// where the package needs a port.
++type BuiltIns struct {
++	Go   *catalog.BuiltIn `json:"go"`
++	Rust *catalog.BuiltIn `json:"rust"`
++}
++
+ type Category struct {
+ 	Slug     string `json:"slug"`
+ 	Name     string `json:"name"`
+@@ -182,9 +191,13 @@ func NewPorts(ports actions.Ports, base string) Ports {
+ 		URL:        base + "/php/" + ports.PhpPackage,
+ 		Go:         NewPackages(ports.Go, base),
+ 		Rust:       NewPackages(ports.Rust, base),
++		BuiltIn:    BuiltIns{Go: ports.GoBuiltIn(), Rust: ports.RustBuiltIn()},
+ 		Status:     LineageStatus(len(ports.Go) > 0, len(ports.Rust) > 0),
+ 		Requests:   ports.Requests,
+ 	}
++	if doc.Status == "not_ported" && (doc.BuiltIn.Go != nil || doc.BuiltIn.Rust != nil) {
++		doc.Status = "built_in"
++	}
+ 	if o := ports.Original; o != nil {
+ 		doc.Original = &Original{
+ 			Description: o.Description,
+@@ -243,8 +256,14 @@ func LineageMarkdown(p Ports) string {
+ 	}
+ 	b.WriteString("\n\n")
+ 
+-	section := func(framework string, ports []Package) {
++	section := func(framework string, ports []Package, builtIn *catalog.BuiltIn) {
+ 		fmt.Fprintf(&b, "## %s\n\n", framework)
++		if builtIn != nil {
++			fmt.Fprintf(&b, "Built into %s, so no port is needed: %s.\n\n", framework, builtInLine(*builtIn))
++			if len(ports) == 0 {
++				return
++			}
++		}
+ 		if len(ports) == 0 {
+ 			fmt.Fprintf(&b, "No %s port is listed yet.\n\n", framework)
+ 			return
+@@ -261,8 +280,8 @@ func LineageMarkdown(p Ports) string {
+ 			}
+ 		}
+ 	}
+-	section("Laravel Go", p.Go)
+-	section("Laravel Rust", p.Rust)
++	section("Laravel Go", p.Go, p.BuiltIn.Go)
++	section("Laravel Rust", p.Rust, p.BuiltIn.Rust)
+ 
+ 	if p.Requests > 0 {
+ 		fmt.Fprintf(&b, "%d developers have asked for a port on Ferry.\n", p.Requests)
+@@ -271,6 +290,17 @@ func LineageMarkdown(p Ports) string {
+ 	return strings.TrimRight(b.String(), "\n") + "\n"
+ }
+ 
++// builtInLine is a built-in feature as Markdown, without a full stop:
++// "[Search](https://laravel.com/go/docs/search). Ships with ..."
++func builtInLine(f catalog.BuiltIn) string {
++	line := fmt.Sprintf("[%s](%s)", f.Feature, f.Docs)
++	if f.Note != "" {
++		line += ". " + strings.TrimSuffix(f.Note, ".")
++	}
++
++	return line
++}
++
+ func writeLineage(b *strings.Builder, p Package) {
+ 	fmt.Fprintf(b, "- Origin: %s\n", OriginLabel(p))
+ 	if p.Parity != nil {
+diff --git a/present/seo.go b/present/seo.go
+index c9f6112..1928ea8 100644
+--- a/present/seo.go
++++ b/present/seo.go
+@@ -9,6 +9,7 @@
+ 
+ 	"app/actions"
+ 	"app/models"
++	"app/support/catalog"
+ )
+ 
+ // Answer is a question people ask search engines and AI assistants, with
+@@ -175,11 +176,11 @@ func LineageSchemas(ports actions.Ports, base string) []head.Schema {
+ func LineageAnswers(ports actions.Ports) []Answer {
+ 	php := ports.PhpPackage
+ 	answers := []Answer{
+-		languageAnswer(php, "Laravel Go", ports.Go, ports.Requests),
+-		languageAnswer(php, "Laravel Rust", ports.Rust, ports.Requests),
++		languageAnswer(php, "Laravel Go", ports.Go, ports.GoBuiltIn(), ports.Requests),
++		languageAnswer(php, "Laravel Rust", ports.Rust, ports.RustBuiltIn(), ports.Requests),
+ 	}
+ 
+-	if len(ports.Go)+len(ports.Rust) == 0 {
++	if len(ports.Go)+len(ports.Rust) == 0 && ports.GoBuiltIn() == nil && ports.RustBuiltIn() == nil {
+ 		answers = append(answers, Answer{
+ 			Question: fmt.Sprintf("How do I get %s ported to Go or Rust?", php),
+ 			Answer:   "Request a port on Ferry so package authors can see it's wanted, or port it yourself and add a ferry.json naming " + php + " so Ferry lists it here.",
+@@ -189,8 +190,16 @@ func LineageAnswers(ports actions.Ports) []Answer {
+ 	return answers
+ }
+ 
+-func languageAnswer(php, framework string, ports []models.Package, requests int64) Answer {
++func languageAnswer(php, framework string, ports []models.Package, builtIn *catalog.BuiltIn, requests int64) Answer {
+ 	question := fmt.Sprintf("Is there a %s version of %s?", framework, php)
++	if builtIn != nil {
++		answer := fmt.Sprintf("You don't need one. %s has this built in: see %s in its docs.", framework, builtIn.Feature)
++		if builtIn.Note != "" {
++			answer += " " + builtIn.Note
++		}
++
++		return Answer{Question: question, Answer: answer}
++	}
+ 	if len(ports) == 0 {
+ 		answer := fmt.Sprintf("Not yet. Ferry lists no %s port of %s.", framework, php)
+ 		if requests > 0 {
+diff --git a/public/css/ferry.css b/public/css/ferry.css
+index 7f508fc..aa69047 100644
+--- a/public/css/ferry.css
++++ b/public/css/ferry.css
+@@ -266,6 +266,46 @@ @media (max-width: 860px) {
+   .original, .lineage-grid { grid-template-columns: 1fr; }
+ }
+ 
++/* Built into the framework */
++.badge-built-in { background: #ECEBFA; color: #3D3A8C; }
++.built-in { border: 1px solid #D6D4F3; background: #F8F8FE; border-radius: 10px; padding: 20px; display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
++
++/* Check your app */
++.hero-plan { margin: 0; color: var(--text-2); }
++.plan { max-width: 1000px; padding-top: 40px; padding-bottom: 72px; display: flex; flex-direction: column; gap: 32px; }
++.plan h1 { line-height: 1.15; }
++.plan-form label { font-weight: 600; }
++.plan-form textarea { width: 100%; min-height: 220px; padding: 14px 16px; border: 1px solid #8592A3; border-radius: 8px; background: var(--surface); color: var(--ink); font-family: var(--mono); font-size: 16px; line-height: 1.5; resize: vertical; }
++.plan-form .field-error { color: #B91C1C; }
++.plan-form .plan-check { display: flex; align-items: center; gap: 10px; min-height: 44px; font-weight: 400; }
++.plan-check input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
++.plan-submit { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; }
++.plan-summary { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; align-items: start; }
++.plan-coverage { align-items: flex-start; }
++.plan-score { font-size: 18px; }
++.plan-score strong { font-family: var(--display); font-size: 30px; }
++.plan-bar { width: 100%; height: 8px; border: 0; border-radius: 4px; overflow: hidden; appearance: none; background: var(--line); color: var(--accent); }
++.plan-bar::-webkit-progress-bar { background: var(--line); }
++.plan-bar::-webkit-progress-value { background: var(--accent); }
++.plan-bar::-moz-progress-bar { background: var(--accent); }
++.plan-bar-rust::-webkit-progress-value { background: var(--rust-text); }
++.plan-bar-rust::-moz-progress-bar { background: var(--rust-text); }
++.plan-missing-title { font-weight: 600; font-size: 14px; }
++.plan-missing { margin: 6px 0 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; overflow-wrap: anywhere; }
++.plan-packages { display: flex; flex-direction: column; gap: 16px; }
++.plan-packages h2 { font-size: 24px; }
++.plan-packages p { margin: 0; }
++.plan-list { list-style: none; margin: 0; padding: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
++.plan-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 24px; padding: 18px 22px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
++.plan-row:last-child { border-bottom: 0; }
++.plan-choice { display: flex; gap: 10px; align-items: flex-start; font-size: 15px; }
++.plan-choice > .badge { flex: none; width: 44px; text-align: center; }
++.plan-choice p { margin-top: 4px; }
++.plan-port { font-weight: 600; }
++@media (max-width: 760px) {
++  .plan-summary, .plan-row { grid-template-columns: 1fr; }
++}
++
+ /* Quick answers */
+ .answer-list { margin: 12px 0 0; display: flex; flex-direction: column; gap: 14px; }
+ .answer dt { font-weight: 600; color: var(--ink); }
+diff --git a/public/skills/ferry/SKILL.md b/public/skills/ferry/SKILL.md
+index 347b3b7..9ec66a6 100644
+--- a/public/skills/ferry/SKILL.md
++++ b/public/skills/ferry/SKILL.md
+@@ -16,7 +16,7 @@ ## When to use this skill
+ 
+ ## Migrating a Laravel PHP app
+ 
+-Call `plan_migration` with the contents of the app's `composer.json` (as `composer_json`) and `target` set to `go` or `rust`. Without MCP, `POST https://ferrypkg.xyz/api/migration-plan` with `{"target": "go", "composer": <composer.json>}`. For each dependency you get the recommended port, the alternatives, and the features the port's author says are missing. Show the user the coverage summary and the missing features before you start, and plan to write what has no port.
++Call `plan_migration` with the contents of the app's `composer.json` (as `composer_json`) and `target` set to `go` or `rust`. Without MCP, `POST https://ferrypkg.xyz/api/migration-plan` with `{"target": "go", "composer": <composer.json>}`. For each dependency you get the recommended port, the alternatives, and the features the port's author says are missing. When `built_in` is set, the framework already does that package's job: use the feature it names and don't look for a port. Show the user the coverage summary and the missing features before you start, and plan to write what has no port.
+ 
+ ## Steps
+ 
+diff --git a/resources/views/agents.html b/resources/views/agents.html
+index addd3fd..67ba05a 100644
+--- a/resources/views/agents.html
++++ b/resources/views/agents.html
+@@ -93,7 +93,7 @@ <h2>JSON API</h2>
+                     <tr><td class="mono">GET /api/ports?php_package=vendor/name</td><td>The Go and Rust ports of a PHP package, and its port requests.</td></tr>
+                     <tr><td class="mono">GET /api/php/{vendor}/{name}</td><td>A PHP package's lineage: the original from Packagist and its ports in each language, official first, with parity and maintenance. Works for any Composer package.</td></tr>
+                     <tr><td class="mono">GET /api/lineage</td><td>The whole migration map: every PHP package with a port or a port request. Cache it and refresh daily.</td></tr>
+-                    <tr><td class="mono">POST /api/migration-plan</td><td>Send <code>{"composer": &lt;composer.json&gt;, "target": "go"}</code> or <code>{"packages": [...]}</code>. Returns the recommended port for each dependency and the app's coverage.</td></tr>
++                    <tr><td class="mono">POST /api/migration-plan</td><td>Send <code>{"composer": &lt;composer.json&gt;, "target": "go"}</code> or <code>{"packages": [...]}</code>. Returns the recommended port for each dependency, or the framework feature that replaces it, and the app's coverage.</td></tr>
+                     <tr><td class="mono">GET /api/categories</td><td>Categories with package counts.</td></tr>
+                     <tr><td class="mono">POST /api/port-requests</td><td>Requests a port. Send <code>{"php_package": "vendor/name"}</code>.</td></tr>
+                 </tbody>
+@@ -107,7 +107,7 @@ <h2>JSON API</h2>
+ 
+     <section class="panel" id="migrate">
+         <h2>For migration tools</h2>
+-        <p>Building an agent or CLI that moves Laravel PHP apps to Laravel Go or Laravel Rust? Ferry is the package map it needs. Send the app's composer.json and get back what to install for each dependency.</p>
++        <p>Building an agent or CLI that moves Laravel PHP apps to Laravel Go or Laravel Rust? Ferry is the package map it needs. Send the app's composer.json and get back what to install for each dependency. To check one app by hand, <a class="link-strong" href="{{route "plan.show"}}">paste its composer.json</a>.</p>
+         <div class="code-line">
+             <code id="plan-example">curl -X POST {{.Base}}/api/migration-plan -H "Content-Type: application/json" -d "{\"target\":\"go\",\"composer\":$(cat composer.json)}"</code>
+             <button class="copy" type="button" data-copy="plan-example" aria-label="Copy example request">{{template "components.copy-icon"}}</button>
+diff --git a/resources/views/home.html b/resources/views/home.html
+index 97e2ae8..28f15bf 100644
+--- a/resources/views/home.html
++++ b/resources/views/home.html
+@@ -21,6 +21,8 @@ <h1>Your Laravel packages. Across languages.</h1>
+         <button class="button button-accent" type="submit">Search</button>
+     </form>
+ 
++    <p class="hero-plan">Moving a whole app? <a class="link-strong" href="{{route "plan.show"}}">Check your composer.json</a></p>
++
+     {{if or .GoCount .RustCount}}
+     <p class="muted">{{.GoCount}} Laravel Go and {{.RustCount}} Laravel Rust packages listed</p>
+     {{end}}
+@@ -44,8 +46,8 @@ <h2>Ported from PHP</h2>
+                 {{range .Ports}}
+                 <tr>
+                     <td><a class="mono php-link" href="/php/{{.PhpPackage}}">{{.PhpPackage}}</a></td>
+-                    <td>{{template "port-cell" (dict "Package" .Go "Language" "Go")}}</td>
+-                    <td>{{template "port-cell" (dict "Package" .Rust "Language" "Rust")}}</td>
++                    <td>{{template "port-cell" (dict "Package" .Go "BuiltIn" .GoBuiltIn "Language" "Go")}}</td>
++                    <td>{{template "port-cell" (dict "Package" .Rust "BuiltIn" .RustBuiltIn "Language" "Rust")}}</td>
+                 </tr>
+                 {{end}}
+             </tbody>
+@@ -122,9 +124,11 @@ <h2>Built a package? List it in a minute.</h2>
+ {{end}}
+ 
+ {{define "port-cell"}}
+-{{with .Package}}
++{{if .BuiltIn}}
++<a class="port" href="{{.BuiltIn.Docs}}"><span>{{.BuiltIn.Feature}}</span><span class="badge badge-built-in">Built in</span></a>
++{{else}}{{with .Package}}
+ <a class="port" href="{{route "packages.show" "language" .Language "owner" .RepoOwner "name" .RepoName}}">{{template "components.badge" .}}<span>{{.RepoOwner}}/{{.RepoName}}</span>{{if .Official}}<span class="badge badge-official">Official</span>{{end}}</a>
+ {{else}}
+ <a class="port port-missing" href="#submit"><span class="badge badge-missing">{{.Language}}</span><span>Not ported yet. Port it?</span></a>
+-{{end}}
++{{end}}{{end}}
+ {{end}}
+diff --git a/resources/views/layout.html b/resources/views/layout.html
+index 7968711..6cfe037 100644
+--- a/resources/views/layout.html
++++ b/resources/views/layout.html
+@@ -26,6 +26,7 @@
+                 <a href="{{route "packages.index" "language" "go"}}">Laravel Go</a>
+                 <a href="{{route "packages.index" "language" "rust"}}">Laravel Rust</a>
+                 <a href="{{route "php.index"}}">Migration map</a>
++                <a href="{{route "plan.show"}}">Check your app</a>
+                 <a href="{{route "agents"}}">For agents</a>
+             </div>
+             {{end}}
+diff --git a/resources/views/packages/show.html b/resources/views/packages/show.html
+index 4615ed3..85d4334 100644
+--- a/resources/views/packages/show.html
++++ b/resources/views/packages/show.html
+@@ -87,11 +87,18 @@ <h2>Lineage</h2>
+                 </a>
+                 {{end}}
+                 {{if and $p.PortedFrom (not .Siblings)}}
++                {{with $p.OtherBuiltIn}}
++                <a class="lang-box" href="{{.Docs}}">
++                    <span class="lang-label">{{if $p.IsGo}}Laravel Rust{{else}}Laravel Go{{end}}</span>
++                    <span>Built in: {{.Feature}}</span>
++                </a>
++                {{else}}
+                 <a class="lang-box lang-missing" href="/php/{{$p.PortedFrom}}">
+                     <span class="lang-label">{{if $p.IsGo}}Laravel Rust{{else}}Laravel Go{{end}}</span>
+                     <span>Not ported yet. Request it or port it.</span>
+                 </a>
+                 {{end}}
++                {{end}}
+             </div>
+ 
+             {{if $p.PortedFrom}}
+diff --git a/resources/views/php/index.html b/resources/views/php/index.html
+index ff4f28e..cc1d275 100644
+--- a/resources/views/php/index.html
++++ b/resources/views/php/index.html
+@@ -25,8 +25,8 @@ <h1>PHP packages, across languages</h1>
+                 {{range .Ported}}
+                 <tr>
+                     <td><a class="mono php-link" href="/php/{{.PhpPackage}}">{{.PhpPackage}}</a></td>
+-                    <td>{{template "lineage-cell" .Go}}</td>
+-                    <td>{{template "lineage-cell" .Rust}}</td>
++                    <td>{{template "lineage-cell" (dict "Ports" .Go "BuiltIn" .GoBuiltIn)}}</td>
++                    <td>{{template "lineage-cell" (dict "Ports" .Rust "BuiltIn" .RustBuiltIn)}}</td>
+                 </tr>
+                 {{end}}
+             </tbody>
+@@ -49,9 +49,10 @@ <h2>Waiting for a port</h2>
+ {{end}}
+ 
+ {{define "lineage-cell"}}
+-{{range .}}
++{{if .BuiltIn}}<a class="port" href="{{.BuiltIn.Docs}}"><span>{{.BuiltIn.Feature}}</span><span class="badge badge-built-in">Built in</span></a>{{end}}
++{{range .Ports}}
+ <a class="port" href="{{.Path}}"><span>{{.RepoOwner}}/{{.RepoName}}</span>{{if .Official}}<span class="badge badge-official">Official</span>{{end}}</a>
+ {{else}}
+-<span class="port port-missing"><span>Not ported yet</span></span>
++{{if not .BuiltIn}}<span class="port port-missing"><span>Not ported yet</span></span>{{end}}
+ {{end}}
+ {{end}}
+diff --git a/resources/views/php/show.html b/resources/views/php/show.html
+index 8df10b5..f795fb8 100644
+--- a/resources/views/php/show.html
++++ b/resources/views/php/show.html
+@@ -16,7 +16,7 @@ <h1 class="mono">{{.Name}}</h1>
+             {{with .Description}}<p class="lead">{{.}}</p>{{end}}
+             {{if .Abandoned}}<p class="notice notice-warn">Abandoned on Packagist{{with .Replacement}}, in favour of <a class="link-strong" href="/php/{{.}}">{{.}}</a>{{end}}.</p>{{end}}
+             {{end}}
+-            <p class="lineage-status">{{if and $ports.Go $ports.Rust}}Ported to Laravel Go and Laravel Rust.{{else if $ports.Go}}Ported to Laravel Go. No Laravel Rust port yet.{{else if $ports.Rust}}Ported to Laravel Rust. No Laravel Go port yet.{{else}}No Laravel Go or Laravel Rust port yet.{{end}}</p>
++            <p class="lineage-status">{{if and $ports.GoBuiltIn $ports.RustBuiltIn}}Built into Laravel Go and Laravel Rust. You don't need a port.{{else if and $ports.Go $ports.Rust}}Ported to Laravel Go and Laravel Rust.{{else if $ports.Go}}Ported to Laravel Go. No Laravel Rust port yet.{{else if $ports.Rust}}Ported to Laravel Rust. No Laravel Go port yet.{{else}}No Laravel Go or Laravel Rust port yet.{{end}}</p>
+         </div>
+         <div class="original-side">
+             {{with $ports.Original}}
+@@ -36,8 +36,8 @@ <h1 class="mono">{{.Name}}</h1>
+     {{template "components.answers" .Answers}}
+ 
+     <div class="lineage-grid" id="request-a-port">
+-        {{template "php-language" (dict "Name" "Laravel Go" "Short" "go" "Ports" $ports.Go "PHP" .Name "Requests" $ports.Requests)}}
+-        {{template "php-language" (dict "Name" "Laravel Rust" "Short" "rust" "Ports" $ports.Rust "PHP" .Name "Requests" $ports.Requests)}}
++        {{template "php-language" (dict "Name" "Laravel Go" "Short" "go" "Ports" $ports.Go "BuiltIn" $ports.GoBuiltIn "PHP" .Name "Requests" $ports.Requests)}}
++        {{template "php-language" (dict "Name" "Laravel Rust" "Short" "rust" "Ports" $ports.Rust "BuiltIn" $ports.RustBuiltIn "PHP" .Name "Requests" $ports.Requests)}}
+     </div>
+ 
+     <section class="panel">
+@@ -57,8 +57,15 @@ <h2>For your agent</h2>
+ <section class="panel lang-column">
+     <div class="lang-column-head">
+         <span class="badge badge-{{.Short}} badge-lg">{{.Name}}</span>
+-        <span class="muted small">{{len .Ports}} {{if eq (len .Ports) 1}}port{{else}}ports{{end}}</span>
++        {{if or .Ports (not .BuiltIn)}}<span class="muted small">{{len .Ports}} {{if eq (len .Ports) 1}}port{{else}}ports{{end}}</span>{{end}}
+     </div>
++    {{with .BuiltIn}}
++    <div class="built-in">
++        <p><span class="badge badge-built-in">Built in</span> <strong>{{.Feature}}</strong></p>
++        <p>{{$.Name}} does this itself, so you don't need a port.{{with .Note}} {{.}}{{end}}</p>
++        <a class="link-strong" href="{{.Docs}}">Read the {{$.Name}} docs</a>
++    </div>
++    {{end}}
+     {{range $i, $p := .Ports}}
+     <article class="port-card">
+         <div class="port-card-head">
+@@ -84,6 +91,7 @@ <h2>For your agent</h2>
+         </div>
+     </article>
+     {{else}}
++    {{if not .BuiltIn}}
+     <div class="port-empty">
+         <p><strong>Not ported yet.</strong> {{if .Requests}}{{.Requests}} {{if eq .Requests 1}}developer has{{else}}developers have{{end}} asked for it.{{else}}Be the first to ask.{{end}}</p>
+         <form method="POST" action="{{route "port-requests.store"}}">
+@@ -94,5 +102,6 @@ <h2>For your agent</h2>
+         <p class="small muted">Ported it yourself? <a class="link-strong" href="{{route "home"}}#submit">Submit it</a>, or add <code>"ports": "{{.PHP}}"</code> to a <a class="link-strong" href="{{route "agents"}}#ferry-json">ferry.json</a>.</p>
+     </div>
+     {{end}}
++    {{end}}
+ </section>
+ {{end}}
+diff --git a/resources/views/plan/show.html b/resources/views/plan/show.html
+new file mode 100644
+index 0000000..00e9ef1
+--- /dev/null
++++ b/resources/views/plan/show.html
+@@ -0,0 +1,92 @@
++{{template "layout" .}}
++
++{{define "content"}}
++<div class="wrap plan">
++    <header class="doc-head">
++        <p class="eyebrow">Check your app</p>
++        <h1>Can your Laravel app move to Go or Rust?</h1>
++        <p class="lead">Paste your composer.json. Ferry shows which packages have a port, which are built into the framework, and which would hold you back.</p>
++    </header>
++
++    {{with .Plan}}
++    {{if .Summary.Movable}}
++    <section class="plan-summary" aria-label="Summary">
++        {{template "plan-coverage" (dict "Name" "Laravel Go" "Short" "go" "Coverage" .Summary.Go "Total" .Summary.Movable)}}
++        {{template "plan-coverage" (dict "Name" "Laravel Rust" "Short" "rust" "Coverage" .Summary.Rust "Total" .Summary.Movable)}}
++    </section>
++    {{else}}
++    <p class="empty">Nothing to port: Ferry found no packages beyond the framework itself.</p>
++    {{end}}
++
++    {{with $.Cut}}<p class="notice notice-warn">That's a long file. {{.}} more {{if eq . 1}}package isn't{{else}}packages aren't{{end}} shown here.</p>{{end}}
++
++    {{if .Packages}}
++    <section class="plan-packages" aria-labelledby="packages-title">
++        <h2 id="packages-title">Package by package</h2>
++        <ul class="plan-list">
++            {{range .Packages}}
++            <li class="plan-row">
++                <div class="plan-name">
++                    <a class="mono php-link" href="/php/{{.PhpPackage}}">{{.PhpPackage}}</a>
++                    {{with .Note}}<p class="small muted">{{.}}</p>{{end}}
++                </div>
++                {{if .Go}}
++                {{template "plan-choice" (dict "Short" "go" "Label" "Go" "Choice" .Go)}}
++                {{template "plan-choice" (dict "Short" "rust" "Label" "Rust" "Choice" .Rust)}}
++                {{end}}
++            </li>
++            {{end}}
++        </ul>
++        <p class="small muted">"No port listed" means Ferry hasn't found one, not that none exists. Open a package to request a port. Private packages will show as not listed.</p>
++    </section>
++    {{end}}
++    {{end}}
++
++    <form class="panel plan-form" method="POST" action="{{route "plan.create"}}">
++        {{csrfField}}
++        <label for="composer">{{if .Plan}}Check another composer.json{{else}}Your composer.json{{end}}</label>
++        <textarea id="composer" name="composer" rows="12" spellcheck="false" autocomplete="off" autocapitalize="off" required placeholder='{ "require": { "spatie/laravel-permission": "^6.0" } }'{{if .Error}} aria-invalid="true" aria-describedby="composer-error"{{end}}>{{.Form.Composer}}</textarea>
++        {{with .Error}}<p class="field-error" id="composer-error" role="alert">{{.}}</p>{{end}}
++        <label class="plan-check"><input type="checkbox" name="dev" value="1"{{if .Form.Dev}} checked{{end}}> Include require-dev packages</label>
++        <div class="plan-submit">
++            <button class="button button-accent" type="submit">Check my app</button>
++            <p class="small muted">Ferry reads the package names to answer you and doesn't save the file.</p>
++        </div>
++    </form>
++</div>
++{{end}}
++
++{{define "plan-coverage"}}
++<div class="panel plan-coverage">
++    <span class="badge badge-{{.Short}} badge-lg">{{.Name}}</span>
++    <p class="plan-score"><strong>{{.Coverage.Covered}} of {{.Total}}</strong> covered</p>
++    <progress class="plan-bar plan-bar-{{.Short}}" value="{{.Coverage.Covered}}" max="{{.Total}}" aria-label="{{.Name}} coverage"></progress>
++    <p class="small muted">{{.Coverage.Official}} official, {{.Coverage.Community}} community, {{.Coverage.BuiltIn}} built in</p>
++    {{with .Coverage.Missing}}
++    <div>
++        <p class="plan-missing-title">No port listed for</p>
++        <ul class="plan-missing">{{range .}}<li><a class="mono php-link" href="/php/{{.}}">{{.}}</a></li>{{end}}</ul>
++    </div>
++    {{else}}
++    <p>Every package is covered. Check each port's missing features before you move.</p>
++    {{end}}
++</div>
++{{end}}
++
++{{define "plan-choice"}}
++<div class="plan-choice">
++    <span class="badge badge-{{.Short}}">{{.Label}}</span>
++    <div>
++        {{if .Choice.BuiltIn}}
++        <a class="plan-port" href="{{.Choice.BuiltIn.Docs}}">{{.Choice.BuiltIn.Feature}}</a> <span class="badge badge-built-in">Built in</span>
++        {{with .Choice.BuiltIn.Note}}<p class="small muted">{{.}}</p>{{end}}
++        {{else if .Choice.Recommended}}
++        {{$p := .Choice.Recommended}}
++        <a class="plan-port" href="{{$p.URL}}">{{$p.Owner}}/{{$p.Name}}</a> {{if $p.Official}}<span class="badge badge-official">Official</span>{{else}}<span class="badge badge-community">Community</span>{{end}}
++        <p class="small muted">{{if $p.Parity}}{{$p.Parity.Label}}{{with $p.Parity.Missing}}, {{len .}} missing{{end}}{{else}}Parity not declared{{end}}. {{$p.Maintenance.Label}}.{{with .Choice.Alternatives}} {{len .}} {{if eq (len .) 1}}alternative{{else}}alternatives{{end}}.{{end}}</p>
++        {{else}}
++        <span class="muted">No port listed</span>
++        {{end}}
++    </div>
++</div>
++{{end}}
+diff --git a/routes/web.go b/routes/web.go
+index b9d257c..cbb4c1d 100644
+--- a/routes/web.go
++++ b/routes/web.go
+@@ -13,6 +13,7 @@
+ 	"app/handlers/home"
+ 	"app/handlers/packages"
+ 	"app/handlers/php"
++	"app/handlers/plan"
+ 	"app/handlers/portrequests"
+ 	"app/handlers/sitemap"
+ )
+@@ -31,6 +32,10 @@ func Web(route *routing.Router, cfg *config.Config) {
+ 	route.Get("/php/{vendor}/{name}", php.Show).Name("php.show").
+ 		Middleware(middleware.ThrottlePerMinute(60).WithBucket("php"))
+ 
++	route.Get("/plan", plan.Show).Name("plan.show")
++	route.Post("/plan", plan.Create).Name("plan.create").
++		Middleware(middleware.ThrottlePerMinute(30).WithBucket("plan"))
++
+ 	route.Post("/port-requests", portrequests.Store).Name("port-requests.store").
+ 		Middleware(middleware.ThrottlePerHour(20).WithBucket("port-requests"))
+ 
+diff --git a/support/catalog/builtin.go b/support/catalog/builtin.go
+new file mode 100644
+index 0000000..b2e4ae8
+--- /dev/null
++++ b/support/catalog/builtin.go
+@@ -0,0 +1,66 @@
++package catalog
++
++// BuiltIn is a PHP package's job done by the framework itself, so an app
++// moving to that framework needs no port.
++type BuiltIn struct {
++	Feature string `json:"feature"`
++	Docs    string `json:"docs"`
++	Note    string `json:"note,omitempty"`
++}
++
++type builtInFeature struct {
++	feature  string
++	page     string
++	goNote   string
++	rustNote string
++}
++
++// builtIns lists only what the Laravel Go and Laravel Rust docs both cover.
++// Where a framework does less than the PHP package, the note says so. Leave
++// out anything that replaces just part of a package, such as Reverb, whose
++// bundled server is for local development.
++var builtIns = map[string]builtInFeature{
++	"inertiajs/inertia-laravel": {feature: "Inertia", page: "inertia"},
++	"laravel/pennant":           {feature: "Feature flags", page: "feature-flags"},
++	"laravel/scout": {
++		feature:  "Search",
++		page:     "search",
++		goNote:   "Ships with database, Meilisearch, Typesense and Turbopuffer engines. Algolia needs an engine of your own.",
++		rustNote: "Ships with database, Meilisearch, Typesense and Turbopuffer engines. Algolia isn't included.",
++	},
++	"laravel/socialite": {
++		feature:  "Social login",
++		page:     "social-login",
++		goNote:   "Ships with Google, GitHub and Microsoft. You register other providers yourself.",
++		rustNote: "Ships with Google, GitHub and Microsoft. You register other providers yourself.",
++	},
++	"guzzlehttp/guzzle": {feature: "HTTP client", page: "http-client"},
++	"predis/predis": {
++		feature:  "Redis",
++		page:     "redis",
++		rustNote: "Turn on the redis Cargo feature.",
++	},
++	"league/flysystem-aws-s3-v3": {
++		feature:  "S3 file storage",
++		page:     "filesystem",
++		rustNote: "Turn on the s3 Cargo feature.",
++	},
++}
++
++// FindBuiltIn returns the framework feature that replaces a PHP package in
++// one language, or nil when the package needs a port.
++func FindBuiltIn(phpPackage string, language Language) *BuiltIn {
++	f, ok := builtIns[phpPackage]
++	if !ok {
++		return nil
++	}
++
++	switch language {
++	case Go:
++		return &BuiltIn{Feature: f.feature, Docs: "https://laravel.com/go/docs/" + f.page, Note: f.goNote}
++	case Rust:
++		return &BuiltIn{Feature: f.feature, Docs: "https://laravel.com/rust/docs/" + f.page, Note: f.rustNote}
++	default:
++		return nil
++	}
++}
+diff --git a/support/catalog/builtin_test.go b/support/catalog/builtin_test.go
+new file mode 100644
+index 0000000..0a8a90e
+--- /dev/null
++++ b/support/catalog/builtin_test.go
+@@ -0,0 +1,30 @@
++package catalog
++
++import (
++	"strings"
++	"testing"
++)
++
++func TestFindBuiltIn(t *testing.T) {
++	inertia := FindBuiltIn("inertiajs/inertia-laravel", Go)
++	if inertia == nil || inertia.Docs != "https://laravel.com/go/docs/inertia" {
++		t.Fatalf("inertia in Go = %+v", inertia)
++	}
++	if redis := FindBuiltIn("predis/predis", Rust); redis == nil || !strings.Contains(redis.Note, "Cargo feature") {
++		t.Fatalf("redis in Rust = %+v", redis)
++	}
++	if FindBuiltIn("laravel/sanctum", Go) != nil {
++		t.Fatal("neither framework issues API tokens, so Sanctum needs a port")
++	}
++	if FindBuiltIn("inertiajs/inertia-laravel", "php") != nil {
++		t.Fatal("only Go and Rust have built-in features")
++	}
++}
++
++func TestBuiltInNamesAreNormalized(t *testing.T) {
++	for name := range builtIns {
++		if got, ok := NormalizeComposerName(name); !ok || got != name {
++			t.Errorf("%q isn't a normalized Composer name", name)
++		}
++	}
++}
+diff --git a/support/catalog/catalog_test.go b/support/catalog/catalog_test.go
+index 308466a..954c1f5 100644
+--- a/support/catalog/catalog_test.go
++++ b/support/catalog/catalog_test.go
+@@ -87,6 +87,12 @@ func TestDetectPortedFrom(t *testing.T) {
+ 		{"github link", "Ported from github.com/spatie/laravel-permission.", "spatie/laravel-permission"},
+ 		{"nothing", "Paystack payments for Laravel Go.", ""},
+ 		{"only itself", "A port of prevailexcel/laravel-go-paystack.", ""},
++		{"titled github link", "A community port of [Laravel Sanctum](https://github.com/laravel/sanctum) to [Laravel Go](https://laravel.com/go).", "laravel/sanctum"},
++		{"titled third-party link", "Ported from [Laravel Excel](https://github.com/SpartnerNL/Laravel-Excel.git).", "maatwebsite/excel"},
++		{"product name", "A port of Laravel Horizon.", "laravel/horizon"},
++		{"product for a framework", "Laravel Sanctum for Laravel Go: personal access tokens", "laravel/sanctum"},
++		{"a product it works with", "Works alongside Laravel Horizon in Laravel Go apps.", ""},
++		{"titled link to itself", "A port of [this](https://github.com/prevailexcel/laravel-go-paystack).", ""},
+ 	}
+ 	for _, tc := range cases {
+ 		t.Run(tc.name, func(t *testing.T) {
+diff --git a/support/catalog/classify.go b/support/catalog/classify.go
+index 9c49921..7372e6b 100644
+--- a/support/catalog/classify.go
++++ b/support/catalog/classify.go
+@@ -69,13 +69,17 @@ func ParseGitHubURL(raw string) (Repository, bool) {
+ var (
+ 	packagistLink = regexp.MustCompile(`(?i)packagist\.org/packages/([a-z0-9][a-z0-9_.-]*/[a-z0-9][a-z0-9_.-]*)`)
+ 	portOfPhrase  = regexp.MustCompile(`(?i)\bport(?:ed)?\s+(?:of|from)\s+(?:the\s+)?(?:php\s+package\s+)?\[?` + "`?" + `([a-z0-9][a-z0-9_.-]*/[a-z0-9][a-z0-9_.-]*)`)
+-	githubLink    = regexp.MustCompile(`(?i)github\.com/([a-z0-9][a-z0-9_.-]*/[a-z0-9][a-z0-9_.-]*)`)
++	// "port of [Laravel Sanctum](https://github.com/laravel/sanctum)"
++	portOfLink = regexp.MustCompile(`(?i)\bport(?:ed)?\s+(?:of|from)\s+(?:the\s+)?\[[^\]\n]{1,80}\]\(https?://(?:www\.)?github\.com/([a-z0-9][a-z0-9_.-]*/[a-z0-9][a-z0-9_.-]*)`)
++	githubLink = regexp.MustCompile(`(?i)github\.com/([a-z0-9][a-z0-9_.-]*/[a-z0-9][a-z0-9_.-]*)`)
+ )
+ 
+ // DetectPortedFrom finds the PHP package a repository says it ports, from a
+ // Packagist link or a phrase like "port of spatie/laravel-permission" in its
+ // description or README. When the phrase links to GitHub rather than naming
+ // the package, the GitHub repository's name stands in for the package.
++// Laravel's own packages are often called by their product name, so "port of
++// Laravel Sanctum" counts too.
+ func DetectPortedFrom(self Repository, texts ...string) string {
+ 	for _, text := range texts {
+ 		if m := packagistLink.FindStringSubmatch(text); m != nil && !isSelf(self, m[1]) {
+@@ -97,13 +101,46 @@ func DetectPortedFrom(self Repository, texts ...string) string {
+ 		}
+ 		name = strings.TrimSuffix(strings.TrimRight(name, ".,)`]"), ".git")
+ 		if !isSelf(self, name) {
+-			return strings.ToLower(name)
++			return composerNameOf(name)
++		}
++	}
++
++	for _, text := range texts {
++		if m := portOfLink.FindStringSubmatch(text); m != nil && !isSelf(self, m[1]) {
++			return composerNameOf(strings.TrimSuffix(m[1], ".git"))
++		}
++	}
++
++	for _, text := range texts {
++		for _, phrase := range firstPartyPhrases {
++			if m := phrase.FindStringSubmatch(text); m != nil {
++				return "laravel/" + strings.ToLower(m[1])
++			}
+ 		}
+ 	}
+ 
+ 	return ""
+ }
+ 
++// renamedOnPackagist are popular PHP packages whose GitHub repository and
++// Composer name differ.
++var renamedOnPackagist = map[string]string{
++	"archtechx/tenancy":                "stancl/tenancy",
++	"filamentphp/filament":             "filament/filament",
++	"spartnernl/laravel-excel":         "maatwebsite/excel",
++	"thephpleague/flysystem-aws-s3-v3": "league/flysystem-aws-s3-v3",
++}
++
++// composerNameOf turns a GitHub repository's name into its Composer name.
++func composerNameOf(repository string) string {
++	name := strings.ToLower(repository)
++	if composer, ok := renamedOnPackagist[name]; ok {
++		return composer
++	}
++
++	return name
++}
++
+ func isSelf(self Repository, name string) bool {
+ 	return strings.EqualFold(strings.TrimSuffix(name, ".git"), self.FullName())
+ }
+@@ -321,4 +358,4 @@ func keywordMatches(keyword string, words []string) bool {
+ 	return slices.ContainsFunc(words, func(w string) bool {
+ 		return w == keyword || w == keyword+"s" || w == keyword+"es"
+ 	})
+-}
+\ No newline at end of file
++}
+diff --git a/support/catalog/lineage.go b/support/catalog/lineage.go
+index c6cf136..b39eaea 100644
+--- a/support/catalog/lineage.go
++++ b/support/catalog/lineage.go
+@@ -170,11 +170,28 @@ func ParseFerryManifest(contents string) (FerryManifest, error) {
+ // laravel-permission-rust or laravel-go-permission.
+ var languageMarkers = []string{"go", "golang", "rust", "rs"}
+ 
++// firstParty are Laravel's own packages whose names mean one thing: a
++// laravel-sanctum-go is a port of laravel/sanctum whoever publishes it.
++// Names that are also everyday words for a package, such as ui, ai, mcp,
++// prompts and boost, are left out.
++var firstParty = []string{
++	"breeze", "dusk", "fortify", "horizon", "jetstream", "octane", "passport",
++	"pennant", "pulse", "reverb", "sanctum", "scout", "socialite", "telescope",
++}
++
++// firstPartyPhrases find a Laravel package called by its product name:
++// "port of Laravel Sanctum" and "Laravel Sanctum for Laravel Go".
++var firstPartyPhrases = []*regexp.Regexp{
++	regexp.MustCompile(`(?i)\bport(?:ed)?\s+(?:of|from)\s+(?:the\s+)?\[?laravel\s+(` + strings.Join(firstParty, "|") + `)\b`),
++	regexp.MustCompile(`(?i)\blaravel\s+(` + strings.Join(firstParty, "|") + `)\s+for\s+\[?laravel\s+(?:go|rust)\b`),
++}
++
+ // PortCandidates lists the Composer names a repository is likely a port of,
+-// when its name is a PHP package's name with a language added. Only names
+-// under the repository's own owner are listed: a port published next to the
+-// original by the same people. Ports by others need a README mention or a
+-// ferry.json, since a name alone can't say whose package they port.
++// when its name is a PHP package's name with a language added. Names under
++// the repository's own owner come first: a port published next to the
++// original by the same people. Then come Laravel's own packages, whose names
++// are known. Other ports need a README mention or a ferry.json, since a name
++// alone can't say whose package they port.
+ func PortCandidates(repo Repository) []string {
+ 	name := strings.ToLower(repo.Name)
+ 	owner := strings.ToLower(repo.Owner)
+@@ -209,5 +226,14 @@ func PortCandidates(repo Repository) []string {
+ 		}
+ 	}
+ 
++	// laravel-sanctum on its own counts too: Ferry only lists Laravel Go and
++	// Laravel Rust packages, so it can't be the original.
++	for _, base := range append(bases, name) {
++		product, ok := strings.CutPrefix(base, "laravel-")
++		if composer := "laravel/" + product; ok && slices.Contains(firstParty, product) && !slices.Contains(candidates, composer) {
++			candidates = append(candidates, composer)
++		}
++	}
++
+ 	return candidates
+ }
+diff --git a/support/catalog/lineage_test.go b/support/catalog/lineage_test.go
+index 0b65644..69f4eb5 100644
+--- a/support/catalog/lineage_test.go
++++ b/support/catalog/lineage_test.go
+@@ -130,6 +130,11 @@ func TestPortCandidates(t *testing.T) {
+ 		"someone/go-thing":                     {"someone/thing"},
+ 		"PrevailExcel/laravel-go-paystack":     {"prevailexcel/laravel-paystack"},
+ 		"rivervo/laravel-permission":           nil,
++		"orhan17/laravel-sanctum-go":           {"orhan17/laravel-sanctum", "laravel/sanctum"},
++		"runforyou-ai/laravel-go-sanctum":      {"runforyou-ai/laravel-sanctum", "laravel/sanctum"},
++		"rivervo/laravel-sanctum":              {"laravel/sanctum"},
++		"someone/laravel-scout-elastic-go":     {"someone/laravel-scout-elastic"},
++		"someone/pulse-go":                     {"someone/pulse"},
+ 		"someone/gopher":                       nil,
+ 	}
+ 	for full, want := range cases {
+diff --git a/tests/feature/plan_test.go b/tests/feature/plan_test.go
+new file mode 100644
+index 0000000..48ac010
+--- /dev/null
++++ b/tests/feature/plan_test.go
+@@ -0,0 +1,124 @@
++package feature_test
++
++import (
++	"net/http"
++	"net/url"
++	"strings"
++	"testing"
++
++	"go.laravel.com/db"
++	"go.laravel.com/factory"
++	"go.laravel.com/httpclienttest"
++
++	"app/actions"
++	"app/database/factories"
++	"app/models"
++	"app/tests"
++)
++
++const appComposer = `{
++	"require": {
++		"php": "^8.3",
++		"laravel/framework": "^13.0",
++		"inertiajs/inertia-laravel": "^3.0",
++		"spatie/laravel-permission": "^6.0",
++		"filament/filament": "^5.0"
++	},
++	"require-dev": {"barryvdh/laravel-debugbar": "^3.0"}
++}`
++
++func TestPastingAComposerFileShowsWhatCanMove(t *testing.T) {
++	client := tests.New(t)
++	port := client.Create(factories.Package.State(factories.PortOf("spatie/laravel-permission"), func(_ *factory.Faker, p *models.Package) {
++		p.RepoOwner, p.Official = "spatie", true
++	}))
++
++	client.Get("/plan").AssertOK().AssertSee("Check my app").AssertDontSee("Package by package")
++
++	client.Post("/plan", url.Values{"composer": {appComposer}}).AssertOK().
++		AssertSee("2 of 3").
++		AssertSee("1 of 3").
++		AssertSee(port.RepoName).
++		AssertSee("https://laravel.com/go/docs/inertia").
++		AssertSee("https://laravel.com/rust/docs/inertia").
++		AssertSee("/php/filament/filament").
++		AssertDontSee("/php/barryvdh/laravel-debugbar")
++
++	client.Post("/plan", url.Values{"composer": {appComposer}, "dev": {"1"}}).AssertOK().
++		AssertSee("2 of 4").
++		AssertSee("/php/barryvdh/laravel-debugbar")
++}
++
++func TestABadComposerFileIsExplained(t *testing.T) {
++	client := tests.New(t)
++
++	for composer, want := range map[string]string{
++		"":                     "Paste the contents of your composer.json.",
++		`{"require": {`:        "valid JSON",
++		`{"packages": []}`:     "No packages found.",
++		`{"name": "acme/app"}`: "No packages found.",
++	} {
++		client.Post("/plan", url.Values{"composer": {composer}}).
++			AssertStatus(http.StatusUnprocessableEntity).
++			AssertSee(want)
++	}
++}
++
++func TestAPackageTheFrameworkReplacesNeedsNoPort(t *testing.T) {
++	client := tests.New(t)
++	httpclienttest.New(client).
++		Respond("packagist.org/packages/inertiajs/inertia-laravel.json", httpclienttest.JSON(map[string]any{
++			"package": map[string]any{
++				"name":        "inertiajs/inertia-laravel",
++				"description": "The Laravel adapter for Inertia.js.",
++				"repository":  "https://github.com/inertiajs/inertia-laravel",
++				"abandoned":   false,
++				"downloads":   map[string]any{"total": 1},
++			},
++		})).
++		Respond("packagist.org/*", httpclienttest.Status(http.StatusNotFound))
++
++	client.Get("/php/inertiajs/inertia-laravel").AssertOK().
++		AssertSee("Built into Laravel Go and Laravel Rust.").
++		AssertSee("https://laravel.com/go/docs/inertia").
++		AssertDontSee("Not ported yet").
++		AssertDontSee("noindex")
++
++	client.Get("/php/inertiajs/inertia-laravel?format=md").AssertOK().AssertSee("Built into Laravel Go, so no port is needed")
++
++	client.GetJSON("/api/ports?php_package=inertiajs/inertia-laravel").AssertOK().
++		AssertJSONPath("data.status", "built_in").
++		AssertJSONPath("data.built_in.go.feature", "Inertia")
++
++	client.PostJSON("/api/migration-plan", map[string]any{"target": "go", "packages": []string{"inertiajs/inertia-laravel"}}).AssertOK().
++		AssertJSONPath("data.summary.go.built_in", float64(1)).
++		AssertJSONCount("data.summary.go.missing", 0)
++
++	text, _ := toolText(t, mcpCall(t, client, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"plan_migration","arguments":{"packages":["inertiajs/inertia-laravel"]}}}`))
++	if !strings.Contains(text, "Laravel Go: built in, no port needed.") {
++		t.Fatalf("plan text:\n%s", text)
++	}
++}
++
++func TestPortsOfLaravelsOwnPackagesAreLinkedWhoeverPublishesThem(t *testing.T) {
++	client := tests.New(t)
++	httpclienttest.New(client).
++		Respond("packagist.org/packages/laravel/sanctum.json", httpclienttest.JSON(map[string]any{
++			"package": map[string]any{
++				"name":       "laravel/sanctum",
++				"repository": "https://github.com/laravel/sanctum",
++				"abandoned":  false,
++				"downloads":  map[string]any{"total": 1},
++			},
++		})).
++		Respond("packagist.org/*", httpclienttest.Status(http.StatusNotFound))
++
++	pkg := client.Create(factories.Package.State(func(_ *factory.Faker, p *models.Package) {
++		p.RepoOwner, p.RepoName, p.PortedFrom = "orhan17", "laravel-sanctum-go", nil
++	}))
++
++	if linked, err := actions.LinkPorts(client.Context()); err != nil || linked != 1 {
++		t.Fatalf("linked = %d, err = %v", linked, err)
++	}
++	client.AssertDatabaseHas("packages", db.Values{"id": pkg.ID, "ported_from": "laravel/sanctum", "official": false})
++}

@@ -1,0 +1,92 @@
+{{template "layout" .}}
+
+{{define "content"}}
+<div class="wrap plan">
+    <header class="doc-head">
+        <p class="eyebrow">Check your app</p>
+        <h1>Can your Laravel app move to Go or Rust?</h1>
+        <p class="lead">Paste your composer.json. Ferry shows which packages have a port, which are built into the framework, and which would hold you back.</p>
+    </header>
+
+    {{with .Plan}}
+    {{if .Summary.Movable}}
+    <section class="plan-summary" aria-label="Summary">
+        {{template "plan-coverage" (dict "Name" "Laravel Go" "Short" "go" "Coverage" .Summary.Go "Total" .Summary.Movable)}}
+        {{template "plan-coverage" (dict "Name" "Laravel Rust" "Short" "rust" "Coverage" .Summary.Rust "Total" .Summary.Movable)}}
+    </section>
+    {{else}}
+    <p class="empty">Nothing to port: Ferry found no packages beyond the framework itself.</p>
+    {{end}}
+
+    {{with $.Cut}}<p class="notice notice-warn">That's a long file. {{.}} more {{if eq . 1}}package isn't{{else}}packages aren't{{end}} shown here.</p>{{end}}
+
+    {{if .Packages}}
+    <section class="plan-packages" aria-labelledby="packages-title">
+        <h2 id="packages-title">Package by package</h2>
+        <ul class="plan-list">
+            {{range .Packages}}
+            <li class="plan-row">
+                <div class="plan-name">
+                    <a class="mono php-link" href="/php/{{.PhpPackage}}">{{.PhpPackage}}</a>
+                    {{with .Note}}<p class="small muted">{{.}}</p>{{end}}
+                </div>
+                {{if .Go}}
+                {{template "plan-choice" (dict "Short" "go" "Label" "Go" "Choice" .Go)}}
+                {{template "plan-choice" (dict "Short" "rust" "Label" "Rust" "Choice" .Rust)}}
+                {{end}}
+            </li>
+            {{end}}
+        </ul>
+        <p class="small muted">"No port listed" means Ferry hasn't found one, not that none exists. Open a package to request a port. Private packages will show as not listed.</p>
+    </section>
+    {{end}}
+    {{end}}
+
+    <form class="panel plan-form" method="POST" action="{{route "plan.create"}}">
+        {{csrfField}}
+        <label for="composer">{{if .Plan}}Check another composer.json{{else}}Your composer.json{{end}}</label>
+        <textarea id="composer" name="composer" rows="12" spellcheck="false" autocomplete="off" autocapitalize="off" required placeholder='{ "require": { "spatie/laravel-permission": "^6.0" } }'{{if .Error}} aria-invalid="true" aria-describedby="composer-error"{{end}}>{{.Form.Composer}}</textarea>
+        {{with .Error}}<p class="field-error" id="composer-error" role="alert">{{.}}</p>{{end}}
+        <label class="plan-check"><input type="checkbox" name="dev" value="1"{{if .Form.Dev}} checked{{end}}> Include require-dev packages</label>
+        <div class="plan-submit">
+            <button class="button button-accent" type="submit">Check my app</button>
+            <p class="small muted">Ferry reads the package names to answer you and doesn't save the file.</p>
+        </div>
+    </form>
+</div>
+{{end}}
+
+{{define "plan-coverage"}}
+<div class="panel plan-coverage">
+    <span class="badge badge-{{.Short}} badge-lg">{{.Name}}</span>
+    <p class="plan-score"><strong>{{.Coverage.Covered}} of {{.Total}}</strong> covered</p>
+    <progress class="plan-bar plan-bar-{{.Short}}" value="{{.Coverage.Covered}}" max="{{.Total}}" aria-label="{{.Name}} coverage"></progress>
+    <p class="small muted">{{.Coverage.Official}} official, {{.Coverage.Community}} community, {{.Coverage.BuiltIn}} built in</p>
+    {{with .Coverage.Missing}}
+    <div>
+        <p class="plan-missing-title">No port listed for</p>
+        <ul class="plan-missing">{{range .}}<li><a class="mono php-link" href="/php/{{.}}">{{.}}</a></li>{{end}}</ul>
+    </div>
+    {{else}}
+    <p>Every package is covered. Check each port's missing features before you move.</p>
+    {{end}}
+</div>
+{{end}}
+
+{{define "plan-choice"}}
+<div class="plan-choice">
+    <span class="badge badge-{{.Short}}">{{.Label}}</span>
+    <div>
+        {{if .Choice.BuiltIn}}
+        <a class="plan-port" href="{{.Choice.BuiltIn.Docs}}">{{.Choice.BuiltIn.Feature}}</a> <span class="badge badge-built-in">Built in</span>
+        {{with .Choice.BuiltIn.Note}}<p class="small muted">{{.}}</p>{{end}}
+        {{else if .Choice.Recommended}}
+        {{$p := .Choice.Recommended}}
+        <a class="plan-port" href="{{$p.URL}}">{{$p.Owner}}/{{$p.Name}}</a> {{if $p.Official}}<span class="badge badge-official">Official</span>{{else}}<span class="badge badge-community">Community</span>{{end}}
+        <p class="small muted">{{if $p.Parity}}{{$p.Parity.Label}}{{with $p.Parity.Missing}}, {{len .}} missing{{end}}{{else}}Parity not declared{{end}}. {{$p.Maintenance.Label}}.{{with .Choice.Alternatives}} {{len .}} {{if eq (len .) 1}}alternative{{else}}alternatives{{end}}.{{end}}</p>
+        {{else}}
+        <span class="muted">No port listed</span>
+        {{end}}
+    </div>
+</div>
+{{end}}

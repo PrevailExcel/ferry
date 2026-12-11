@@ -116,7 +116,8 @@ var Server = &mcp.Server{
 				"original":      map[string]any{"type": []string{"object", "null"}},
 				"go":            map[string]any{"type": "array", "items": map[string]any{"type": "object"}},
 				"rust":          map[string]any{"type": "array", "items": map[string]any{"type": "object"}},
-				"status":        enum("Which languages the package has reached.", "go_and_rust", "go_only", "rust_only", "not_ported"),
+				"built_in":      map[string]any{"type": "object", "description": "The framework feature that does the package's job, per language, or null."},
+				"status":        enum("Which languages the package has reached.", "go_and_rust", "go_only", "rust_only", "built_in", "not_ported"),
 				"port_requests": map[string]any{"type": "integer"},
 			}, "php_package", "go", "rust", "status", "port_requests"),
 			Handler: findPorts,
@@ -126,7 +127,7 @@ var Server = &mcp.Server{
 			Title: "Plan a migration from Laravel PHP",
 			Description: "Map a Laravel PHP app's Composer dependencies to Laravel Go or Laravel Rust in one call. " +
 				"Pass the package names from composer.json's require (and require-dev if relevant). For each one it returns the recommended port in the target language (official and maintained first, then by stars), the alternatives, and what's missing, and it summarises how much of the app can be moved with existing packages. " +
-				"Platform requirements such as php and ext-* are skipped. laravel/framework itself maps to the framework, not a package.",
+				"Platform requirements such as php and ext-* are skipped. laravel/framework itself maps to the framework, not a package. A dependency the framework replaces, such as inertiajs/inertia-laravel, has built_in set and needs no port.",
 			ReadOnly:   true,
 			Idempotent: true,
 			InputSchema: object(map[string]any{
@@ -301,7 +302,7 @@ func findPorts(ctx context.Context, args json.RawMessage) (mcp.Result, error) {
 	doc := present.NewPorts(ports, present.Base(ctx))
 
 	text := present.LineageMarkdown(doc)
-	if len(doc.Go) == 0 || len(doc.Rust) == 0 {
+	if (len(doc.Go) == 0 && doc.BuiltIn.Go == nil) || (len(doc.Rust) == 0 && doc.BuiltIn.Rust == nil) {
 		text += "\nCall request_port if the user needs a port that doesn't exist yet.\n"
 	}
 

@@ -87,6 +87,12 @@ func TestDetectPortedFrom(t *testing.T) {
 		{"github link", "Ported from github.com/spatie/laravel-permission.", "spatie/laravel-permission"},
 		{"nothing", "Paystack payments for Laravel Go.", ""},
 		{"only itself", "A port of prevailexcel/laravel-go-paystack.", ""},
+		{"titled github link", "A community port of [Laravel Sanctum](https://github.com/laravel/sanctum) to [Laravel Go](https://laravel.com/go).", "laravel/sanctum"},
+		{"titled third-party link", "Ported from [Laravel Excel](https://github.com/SpartnerNL/Laravel-Excel.git).", "maatwebsite/excel"},
+		{"product name", "A port of Laravel Horizon.", "laravel/horizon"},
+		{"product for a framework", "Laravel Sanctum for Laravel Go: personal access tokens", "laravel/sanctum"},
+		{"a product it works with", "Works alongside Laravel Horizon in Laravel Go apps.", ""},
+		{"titled link to itself", "A port of [this](https://github.com/prevailexcel/laravel-go-paystack).", ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

@@ -31,6 +31,17 @@ type Port struct {
 	Rust       *models.Package
 }
 
+// GoBuiltIn is the Laravel Go feature that makes a port unnecessary, or nil.
+func (p Port) GoBuiltIn() *catalog.BuiltIn {
+	return catalog.FindBuiltIn(p.PhpPackage, catalog.Go)
+}
+
+// RustBuiltIn is the Laravel Rust feature that makes a port unnecessary, or
+// nil.
+func (p Port) RustBuiltIn() *catalog.BuiltIn {
+	return catalog.FindBuiltIn(p.PhpPackage, catalog.Rust)
+}
+
 func (p Port) stars() int64 {
 	var stars int64
 	if p.Go != nil {

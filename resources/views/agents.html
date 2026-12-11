@@ -93,7 +93,7 @@
                     <tr><td class="mono">GET /api/ports?php_package=vendor/name</td><td>The Go and Rust ports of a PHP package, and its port requests.</td></tr>
                     <tr><td class="mono">GET /api/php/{vendor}/{name}</td><td>A PHP package's lineage: the original from Packagist and its ports in each language, official first, with parity and maintenance. Works for any Composer package.</td></tr>
                     <tr><td class="mono">GET /api/lineage</td><td>The whole migration map: every PHP package with a port or a port request. Cache it and refresh daily.</td></tr>
-                    <tr><td class="mono">POST /api/migration-plan</td><td>Send <code>{"composer": &lt;composer.json&gt;, "target": "go"}</code> or <code>{"packages": [...]}</code>. Returns the recommended port for each dependency and the app's coverage.</td></tr>
+                    <tr><td class="mono">POST /api/migration-plan</td><td>Send <code>{"composer": &lt;composer.json&gt;, "target": "go"}</code> or <code>{"packages": [...]}</code>. Returns the recommended port for each dependency, or the framework feature that replaces it, and the app's coverage.</td></tr>
                     <tr><td class="mono">GET /api/categories</td><td>Categories with package counts.</td></tr>
                     <tr><td class="mono">POST /api/port-requests</td><td>Requests a port. Send <code>{"php_package": "vendor/name"}</code>.</td></tr>
                 </tbody>
@@ -107,7 +107,7 @@
 
     <section class="panel" id="migrate">
         <h2>For migration tools</h2>
-        <p>Building an agent or CLI that moves Laravel PHP apps to Laravel Go or Laravel Rust? Ferry is the package map it needs. Send the app's composer.json and get back what to install for each dependency.</p>
+        <p>Building an agent or CLI that moves Laravel PHP apps to Laravel Go or Laravel Rust? Ferry is the package map it needs. Send the app's composer.json and get back what to install for each dependency. To check one app by hand, <a class="link-strong" href="{{route "plan.show"}}">paste its composer.json</a>.</p>
         <div class="code-line">
             <code id="plan-example">curl -X POST {{.Base}}/api/migration-plan -H "Content-Type: application/json" -d "{\"target\":\"go\",\"composer\":$(cat composer.json)}"</code>
             <button class="copy" type="button" data-copy="plan-example" aria-label="Copy example request">{{template "components.copy-icon"}}</button>

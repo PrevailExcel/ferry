@@ -170,11 +170,28 @@ func ParseFerryManifest(contents string) (FerryManifest, error) {
 // laravel-permission-rust or laravel-go-permission.
 var languageMarkers = []string{"go", "golang", "rust", "rs"}
 
+// firstParty are Laravel's own packages whose names mean one thing: a
+// laravel-sanctum-go is a port of laravel/sanctum whoever publishes it.
+// Names that are also everyday words for a package, such as ui, ai, mcp,
+// prompts and boost, are left out.
+var firstParty = []string{
+	"breeze", "dusk", "fortify", "horizon", "jetstream", "octane", "passport",
+	"pennant", "pulse", "reverb", "sanctum", "scout", "socialite", "telescope",
+}
+
+// firstPartyPhrases find a Laravel package called by its product name:
+// "port of Laravel Sanctum" and "Laravel Sanctum for Laravel Go".
+var firstPartyPhrases = []*regexp.Regexp{
+	regexp.MustCompile(`(?i)\bport(?:ed)?\s+(?:of|from)\s+(?:the\s+)?\[?laravel\s+(` + strings.Join(firstParty, "|") + `)\b`),
+	regexp.MustCompile(`(?i)\blaravel\s+(` + strings.Join(firstParty, "|") + `)\s+for\s+\[?laravel\s+(?:go|rust)\b`),
+}
+
 // PortCandidates lists the Composer names a repository is likely a port of,
-// when its name is a PHP package's name with a language added. Only names
-// under the repository's own owner are listed: a port published next to the
-// original by the same people. Ports by others need a README mention or a
-// ferry.json, since a name alone can't say whose package they port.
+// when its name is a PHP package's name with a language added. Names under
+// the repository's own owner come first: a port published next to the
+// original by the same people. Then come Laravel's own packages, whose names
+// are known. Other ports need a README mention or a ferry.json, since a name
+// alone can't say whose package they port.
 func PortCandidates(repo Repository) []string {
 	name := strings.ToLower(repo.Name)
 	owner := strings.ToLower(repo.Owner)
@@ -205,6 +222,15 @@ func PortCandidates(repo Repository) []string {
 	candidates := make([]string, 0, len(bases))
 	for _, base := range bases {
 		if composer, ok := NormalizeComposerName(owner + "/" + base); ok {
+			candidates = append(candidates, composer)
+		}
+	}
+
+	// laravel-sanctum on its own counts too: Ferry only lists Laravel Go and
+	// Laravel Rust packages, so it can't be the original.
+	for _, base := range append(bases, name) {
+		product, ok := strings.CutPrefix(base, "laravel-")
+		if composer := "laravel/" + product; ok && slices.Contains(firstParty, product) && !slices.Contains(candidates, composer) {
 			candidates = append(candidates, composer)
 		}
 	}

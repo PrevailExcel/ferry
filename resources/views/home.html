@@ -21,6 +21,8 @@
         <button class="button button-accent" type="submit">Search</button>
     </form>
 
+    <p class="hero-plan">Moving a whole app? <a class="link-strong" href="{{route "plan.show"}}">Check your composer.json</a></p>
+
     {{if or .GoCount .RustCount}}
     <p class="muted">{{.GoCount}} Laravel Go and {{.RustCount}} Laravel Rust packages listed</p>
     {{end}}
@@ -44,8 +46,8 @@
                 {{range .Ports}}
                 <tr>
                     <td><a class="mono php-link" href="/php/{{.PhpPackage}}">{{.PhpPackage}}</a></td>
-                    <td>{{template "port-cell" (dict "Package" .Go "Language" "Go")}}</td>
-                    <td>{{template "port-cell" (dict "Package" .Rust "Language" "Rust")}}</td>
+                    <td>{{template "port-cell" (dict "Package" .Go "BuiltIn" .GoBuiltIn "Language" "Go")}}</td>
+                    <td>{{template "port-cell" (dict "Package" .Rust "BuiltIn" .RustBuiltIn "Language" "Rust")}}</td>
                 </tr>
                 {{end}}
             </tbody>
@@ -122,9 +124,11 @@
 {{end}}
 
 {{define "port-cell"}}
-{{with .Package}}
+{{if .BuiltIn}}
+<a class="port" href="{{.BuiltIn.Docs}}"><span>{{.BuiltIn.Feature}}</span><span class="badge badge-built-in">Built in</span></a>
+{{else}}{{with .Package}}
 <a class="port" href="{{route "packages.show" "language" .Language "owner" .RepoOwner "name" .RepoName}}">{{template "components.badge" .}}<span>{{.RepoOwner}}/{{.RepoName}}</span>{{if .Official}}<span class="badge badge-official">Official</span>{{end}}</a>
 {{else}}
 <a class="port port-missing" href="#submit"><span class="badge badge-missing">{{.Language}}</span><span>Not ported yet. Port it?</span></a>
-{{end}}
+{{end}}{{end}}
 {{end}}

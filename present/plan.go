@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"app/actions"
+	"app/support/catalog"
 )
 
 // Plan maps a PHP app's Composer dependencies to Laravel Go and Laravel Rust.
@@ -29,7 +30,25 @@ type LangCoverage struct {
 	Ported   int      `json:"ported"`
 	Official int      `json:"official"`
 	Complete int      `json:"complete"`
+	BuiltIn  int      `json:"built_in"`
 	Missing  []string `json:"missing"`
+}
+
+// Covered is how many packages need no new code: ported, or built into the
+// framework.
+func (c LangCoverage) Covered() int {
+	return c.Ported + c.BuiltIn
+}
+
+// Community is how many of the recommended ports aren't official.
+func (c LangCoverage) Community() int {
+	return c.Ported - c.Official
+}
+
+// Movable is how many packages a migration has to deal with, leaving out the
+// framework itself.
+func (s PlanSummary) Movable() int {
+	return s.Total - s.Framework
 }
 
 type PlanEntry struct {
@@ -42,10 +61,12 @@ type PlanEntry struct {
 	Requests   int64   `json:"port_requests"`
 }
 
-// Choice is the port Ferry recommends in one language and the others.
+// Choice is the port Ferry recommends in one language and the others, or
+// the framework feature that makes a port unnecessary.
 type Choice struct {
-	Recommended  *Package  `json:"recommended"`
-	Alternatives []Package `json:"alternatives"`
+	BuiltIn      *catalog.BuiltIn `json:"built_in"`
+	Recommended  *Package         `json:"recommended"`
+	Alternatives []Package        `json:"alternatives"`
 }
 
 // Packages that are the framework itself, rather than something to port.
@@ -88,10 +109,12 @@ func NewPlan(resolved []actions.Ports, skipped []string, target, base string) Pl
 
 		if wantGo {
 			entry.Go = choose(doc.Go)
+			entry.Go.BuiltIn = doc.BuiltIn.Go
 			cover(plan.Summary.Go, entry.Go, doc.PhpPackage)
 		}
 		if wantRust {
 			entry.Rust = choose(doc.Rust)
+			entry.Rust.BuiltIn = doc.BuiltIn.Rust
 			cover(plan.Summary.Rust, entry.Rust, doc.PhpPackage)
 		}
 		plan.Packages = append(plan.Packages, entry)
@@ -101,6 +124,10 @@ func NewPlan(resolved []actions.Ports, skipped []string, target, base string) Pl
 }
 
 func cover(c *LangCoverage, choice *Choice, php string) {
+	if choice.BuiltIn != nil {
+		c.BuiltIn++
+		return
+	}
 	if choice.Recommended == nil {
 		c.Missing = append(c.Missing, php)
 		return
@@ -179,7 +206,6 @@ func PlanMarkdown(plan Plan) string {
 	var b strings.Builder
 
 	b.WriteString("# Migration plan\n\n")
-	movable := plan.Summary.Total - plan.Summary.Framework
 	for _, lang := range []struct {
 		name string
 		c    *LangCoverage
@@ -187,7 +213,11 @@ func PlanMarkdown(plan Plan) string {
 		if lang.c == nil {
 			continue
 		}
-		fmt.Fprintf(&b, "- %s: %d of %d packages have a port (%d official, %d declared complete).\n", lang.name, lang.c.Ported, movable, lang.c.Official, lang.c.Complete)
+		fmt.Fprintf(&b, "- %s: %d of %d packages have a port (%d official, %d declared complete).", lang.name, lang.c.Ported, plan.Summary.Movable(), lang.c.Official, lang.c.Complete)
+		if lang.c.BuiltIn > 0 {
+			fmt.Fprintf(&b, " %d more are built into the framework.", lang.c.BuiltIn)
+		}
+		b.WriteString("\n")
 	}
 	if plan.Summary.Framework > 0 {
 		fmt.Fprintf(&b, "- %d belong to the framework itself.\n", plan.Summary.Framework)
@@ -217,6 +247,10 @@ func PlanMarkdown(plan Plan) string {
 
 func writeChoice(b *strings.Builder, framework string, c *Choice) {
 	if c == nil {
+		return
+	}
+	if c.BuiltIn != nil {
+		fmt.Fprintf(b, "- %s: built in, no port needed. %s.\n", framework, builtInLine(*c.BuiltIn))
 		return
 	}
 	if c.Recommended == nil {

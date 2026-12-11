@@ -148,6 +148,19 @@ func (p Package) PhpPath() string {
 	return "/php/" + *p.PortedFrom
 }
 
+// OtherBuiltIn is the feature of the other framework that does the PHP
+// original's job, or nil.
+func (p Package) OtherBuiltIn() *catalog.BuiltIn {
+	if p.PortedFrom == nil {
+		return nil
+	}
+	if p.IsGo() {
+		return catalog.FindBuiltIn(*p.PortedFrom, catalog.Rust)
+	}
+
+	return catalog.FindBuiltIn(*p.PortedFrom, catalog.Go)
+}
+
 func (p Package) IsSkill() bool {
 	return p.Kind == SkillKind
 }

@@ -25,8 +25,8 @@
                 {{range .Ported}}
                 <tr>
                     <td><a class="mono php-link" href="/php/{{.PhpPackage}}">{{.PhpPackage}}</a></td>
-                    <td>{{template "lineage-cell" .Go}}</td>
-                    <td>{{template "lineage-cell" .Rust}}</td>
+                    <td>{{template "lineage-cell" (dict "Ports" .Go "BuiltIn" .GoBuiltIn)}}</td>
+                    <td>{{template "lineage-cell" (dict "Ports" .Rust "BuiltIn" .RustBuiltIn)}}</td>
                 </tr>
                 {{end}}
             </tbody>
@@ -49,9 +49,10 @@
 {{end}}
 
 {{define "lineage-cell"}}
-{{range .}}
+{{if .BuiltIn}}<a class="port" href="{{.BuiltIn.Docs}}"><span>{{.BuiltIn.Feature}}</span><span class="badge badge-built-in">Built in</span></a>{{end}}
+{{range .Ports}}
 <a class="port" href="{{.Path}}"><span>{{.RepoOwner}}/{{.RepoName}}</span>{{if .Official}}<span class="badge badge-official">Official</span>{{end}}</a>
 {{else}}
-<span class="port port-missing"><span>Not ported yet</span></span>
+{{if not .BuiltIn}}<span class="port port-missing"><span>Not ported yet</span></span>{{end}}
 {{end}}
 {{end}}
