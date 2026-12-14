@@ -4,7 +4,7 @@ Ferry (ferrypkg.xyz) is a Laravel Go application: a directory of Laravel Go and 
 
 ## Layout
 
-- `support/catalog/` — the rules for recognising packages and skills (go.mod and Cargo.toml parsing, SKILL.md front matter, GitHub URLs, PHP origins, categories) and for lineage (Composer names, official ports, features built into the framework, maintenance, ferry.json). Standard library only.
+- `support/catalog/` — the rules for recognising packages and skills (go.mod and Cargo.toml parsing, SKILL.md front matter, GitHub URLs, PHP origins, categories) and for lineage (Composer names, official ports, features built into the framework, maintenance, ferry.json, whose ports may list several PHP packages). Standard library only.
 - `support/mcp/` — a stateless Model Context Protocol server over Streamable HTTP (JSON-RPC framing, tools/list, tools/call). Standard library only.
 - `present/` — turns listings into JSON documents and Markdown, shared by the API, the MCP tools, llms.txt and `?format=md` pages, including lineage and migration plans.
 - `actions/` — importing a repository (its skills and ferry.json), reading PHP originals from Packagist, discovering new packages on crates.io and GitHub, lineage and migration plans, and the directory queries every interface shares.

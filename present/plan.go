@@ -31,13 +31,14 @@ type LangCoverage struct {
 	Official int      `json:"official"`
 	Complete int      `json:"complete"`
 	BuiltIn  int      `json:"built_in"`
+	Instead  int      `json:"instead"`
 	Missing  []string `json:"missing"`
 }
 
-// Covered is how many packages need no new code: ported, or built into the
-// framework.
+// Covered is how many packages need no new code: ported, built into the
+// framework, or with a package Ferry recommends instead.
 func (c LangCoverage) Covered() int {
-	return c.Ported + c.BuiltIn
+	return c.Ported + c.BuiltIn + c.Instead
 }
 
 // Community is how many of the recommended ports aren't official.
@@ -61,12 +62,14 @@ type PlanEntry struct {
 	Requests   int64   `json:"port_requests"`
 }
 
-// Choice is the port Ferry recommends in one language and the others, or
-// the framework feature that makes a port unnecessary.
+// Choice is the port Ferry recommends in one language and the others, the
+// framework feature that makes a port unnecessary, or a package to use
+// instead (see Instead for its advice).
 type Choice struct {
 	BuiltIn      *catalog.BuiltIn `json:"built_in"`
 	Recommended  *Package         `json:"recommended"`
 	Alternatives []Package        `json:"alternatives"`
+	Instead      *Instead         `json:"instead"`
 }
 
 // Packages that are the framework itself, rather than something to port.
@@ -110,11 +113,13 @@ func NewPlan(resolved []actions.Ports, skipped []string, target, base string) Pl
 		if wantGo {
 			entry.Go = choose(doc.Go)
 			entry.Go.BuiltIn = doc.BuiltIn.Go
+			entry.Go.Instead = doc.Instead.Go
 			cover(plan.Summary.Go, entry.Go, doc.PhpPackage)
 		}
 		if wantRust {
 			entry.Rust = choose(doc.Rust)
 			entry.Rust.BuiltIn = doc.BuiltIn.Rust
+			entry.Rust.Instead = doc.Instead.Rust
 			cover(plan.Summary.Rust, entry.Rust, doc.PhpPackage)
 		}
 		plan.Packages = append(plan.Packages, entry)
@@ -126,6 +131,10 @@ func NewPlan(resolved []actions.Ports, skipped []string, target, base string) Pl
 func cover(c *LangCoverage, choice *Choice, php string) {
 	if choice.BuiltIn != nil {
 		c.BuiltIn++
+		return
+	}
+	if choice.Recommended == nil && choice.Instead != nil {
+		c.Instead++
 		return
 	}
 	if choice.Recommended == nil {
@@ -142,7 +151,8 @@ func cover(c *LangCoverage, choice *Choice, php string) {
 }
 
 // choose recommends a port: maintained before stale or archived, official
-// before community, declared-complete before partial, then by stars.
+// before community, a port whose main package this is before one that ports
+// it as an extra, declared-complete before partial, then by stars.
 func choose(ports []Package) *Choice {
 	choice := &Choice{Alternatives: []Package{}}
 	if len(ports) == 0 {
@@ -154,6 +164,7 @@ func choose(ports []Package) *Choice {
 		return cmp.Or(
 			cmp.Compare(maintenanceRank(a), maintenanceRank(b)),
 			cmp.Compare(boolRank(b.Official), boolRank(a.Official)),
+			cmp.Compare(boolRank(a.IsCovering()), boolRank(b.IsCovering())),
 			cmp.Compare(parityRank(a), parityRank(b)),
 			cmp.Compare(b.Stars, a.Stars),
 		)
@@ -217,6 +228,9 @@ func PlanMarkdown(plan Plan) string {
 		if lang.c.BuiltIn > 0 {
 			fmt.Fprintf(&b, " %d more are built into the framework.", lang.c.BuiltIn)
 		}
+		if lang.c.Instead > 0 {
+			fmt.Fprintf(&b, " %d more are better replaced by another package.", lang.c.Instead)
+		}
 		b.WriteString("\n")
 	}
 	if plan.Summary.Framework > 0 {
@@ -253,12 +267,19 @@ func writeChoice(b *strings.Builder, framework string, c *Choice) {
 		fmt.Fprintf(b, "- %s: built in, no port needed. %s.\n", framework, builtInLine(*c.BuiltIn))
 		return
 	}
+	if c.Recommended == nil && c.Instead != nil {
+		fmt.Fprintf(b, "- %s: use %s/%s instead. %s Install: `%s`\n", framework, c.Instead.Package.Owner, c.Instead.Package.Name, c.Instead.Reason, c.Instead.Package.Install)
+		return
+	}
 	if c.Recommended == nil {
 		fmt.Fprintf(b, "- %s: no port yet.\n", framework)
 		return
 	}
 	p := c.Recommended
 	fmt.Fprintf(b, "- %s: use %s/%s (%s; %s", framework, p.Owner, p.Name, originShort(*p), strings.ToLower(p.Maintenance.Label))
+	if p.covering != "" {
+		fmt.Fprintf(b, "; main package %s", *p.PortedFrom)
+	}
 	if p.Parity != nil {
 		fmt.Fprintf(b, "; %s", strings.ToLower(p.Parity.Label))
 	}
@@ -278,6 +299,9 @@ func writeChoice(b *strings.Builder, framework string, c *Choice) {
 			names = append(names, a.Owner+"/"+a.Name)
 		}
 		fmt.Fprintf(b, "  - Alternatives: %s\n", strings.Join(names, ", "))
+	}
+	if c.Instead != nil {
+		fmt.Fprintf(b, "  - Also consider %s/%s. %s\n", c.Instead.Package.Owner, c.Instead.Package.Name, c.Instead.Reason)
 	}
 }
 

@@ -37,8 +37,8 @@
     {{template "components.answers" .Answers}}
 
     <div class="lineage-grid" id="request-a-port">
-        {{template "php-language" (dict "Name" "Laravel Go" "Short" "go" "Ports" $ports.Go "BuiltIn" $ports.GoBuiltIn "PHP" .Name "Requests" $ports.Requests)}}
-        {{template "php-language" (dict "Name" "Laravel Rust" "Short" "rust" "Ports" $ports.Rust "BuiltIn" $ports.RustBuiltIn "PHP" .Name "Requests" $ports.Requests)}}
+        {{template "php-language" (dict "Name" "Laravel Go" "Short" "go" "Ports" $ports.Go "BuiltIn" $ports.GoBuiltIn "Instead" $ports.GoInstead "PHP" .Name "Requests" $ports.Requests)}}
+        {{template "php-language" (dict "Name" "Laravel Rust" "Short" "rust" "Ports" $ports.Rust "BuiltIn" $ports.RustBuiltIn "Instead" $ports.RustInstead "PHP" .Name "Requests" $ports.Requests)}}
     </div>
 
     <section class="panel">
@@ -58,7 +58,7 @@
 <section class="panel lang-column">
     <div class="lang-column-head">
         <span class="badge badge-{{.Short}} badge-lg">{{.Name}}</span>
-        {{if or .Ports (not .BuiltIn)}}<span class="muted small">{{len .Ports}} {{if eq (len .Ports) 1}}port{{else}}ports{{end}}</span>{{end}}
+        {{if or .Ports (and (not .BuiltIn) (not .Instead))}}<span class="muted small">{{len .Ports}} {{if eq (len .Ports) 1}}port{{else}}ports{{end}}</span>{{end}}
     </div>
     {{with .BuiltIn}}
     <div class="built-in">
@@ -67,6 +67,7 @@
         <a class="link-strong" href="{{.Docs}}">Read the {{$.Name}} docs</a>
     </div>
     {{end}}
+    {{if not .Ports}}{{template "php-instead" (dict "Instead" .Instead "Short" .Short "Label" "Use instead")}}{{end}}
     {{range $i, $p := .Ports}}
     <article class="port-card">
         <div class="port-card-head">
@@ -74,8 +75,9 @@
             <span class="badges">{{template "components.lineage" $p}}{{if $p.IsAgentReady}}<span class="badge badge-agent">Agent-ready</span>{{end}}</span>
         </div>
         {{with $p.Description}}<p class="card-text">{{limit . 160}}</p>{{end}}
+        {{if $p.IsCovering}}<p class="small muted covers-note">Main package: <a class="link-strong" href="/php/{{$p.PortedFrom}}">{{$p.PortedFrom}}</a></p>{{end}}
         <dl class="port-facts">
-            <div><dt>Parity</dt><dd><span class="parity-level parity-{{$p.ParityLevel | default "unknown"}}">{{$p.ParityLabel}}</span></dd></div>
+            <div><dt>Parity</dt><dd>{{if $p.IsCovering}}<span class="parity-level parity-unknown">Declared for {{$p.PortedFrom}}</span>{{else}}<span class="parity-level parity-{{$p.ParityLevel | default "unknown"}}">{{$p.ParityLabel}}</span>{{end}}</dd></div>
             <div><dt>Maintenance</dt><dd><span class="dot dot-{{$p.Maintenance.Status}}" aria-hidden="true"></span>{{$p.Maintenance.Label}}{{with $p.Maintenance.Since}}, {{forHumans .}}{{end}}</dd></div>
             <div><dt>Latest</dt><dd class="mono">{{$p.LatestVersion | default "No release"}}</dd></div>
             <div><dt>Stars</dt><dd>{{$p.Stars}}</dd></div>
@@ -92,7 +94,7 @@
         </div>
     </article>
     {{else}}
-    {{if not .BuiltIn}}
+    {{if and (not .BuiltIn) (not .Instead)}}
     <div class="port-empty">
         <p><strong>Not ported yet.</strong> {{if .Requests}}{{.Requests}} {{if eq .Requests 1}}developer has{{else}}developers have{{end}} asked for it.{{else}}Be the first to ask.{{end}}</p>
         <form method="POST" action="{{route "port-requests.store"}}">
@@ -104,5 +106,19 @@
     </div>
     {{end}}
     {{end}}
+    {{if .Ports}}{{template "php-instead" (dict "Instead" .Instead "Short" .Short "Label" "Also consider")}}{{end}}
 </section>
+{{end}}
+
+{{define "php-instead"}}
+{{with .Instead}}
+<div class="instead">
+    <p><span class="badge badge-instead">{{$.Label}}</span> <a class="card-title" href="{{.Package.Path}}">{{.Package.RepoOwner}}/{{.Package.RepoName}}</a></p>
+    <p>{{.Reason}}</p>
+    <div class="code-line code-line-small">
+        <code id="instead-{{$.Short}}">{{.Package.InstallCommand}}</code>
+        <button class="copy" type="button" data-copy="instead-{{$.Short}}" aria-label="Copy install command">{{template "components.copy-icon"}}</button>
+    </div>
+</div>
+{{end}}
 {{end}}

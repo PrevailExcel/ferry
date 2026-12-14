@@ -61,9 +61,68 @@ type Package struct {
 	CreatedAt       time.Time        `json:"created_at"`
 	UpdatedAt       time.Time        `json:"updated_at"`
 
-	Category    *Category `json:"category,omitzero" model:"belongs_to"`
-	Skills      []Skill   `json:"skills,omitzero" model:"has_many"`
-	SkillsCount int       `json:"skills_count" model:"count"`
+	Category    *Category  `json:"category,omitzero" model:"belongs_to"`
+	Skills      []Skill    `json:"skills,omitzero" model:"has_many"`
+	SkillsCount int        `json:"skills_count" model:"count"`
+	AlsoPorts   []AlsoPort `json:"also_ports,omitzero" model:"has_many"`
+
+	// Covering is set when a lineage query lists this port for a PHP package
+	// other than its main ported_from: it names that PHP package. Official
+	// then describes that package, and the parity and missing features, which
+	// describe the main one, are cleared.
+	Covering *string `json:"-" db:"-"`
+}
+
+// AsCovering is a copy of the port as a listing of another PHP package it
+// ports.
+func (p Package) AsCovering(also AlsoPort) Package {
+	php := also.PhpPackage
+	p.Covering = &php
+	p.Official = also.Official
+	p.Parity = nil
+	p.MissingFeatures = nil
+
+	return p
+}
+
+// IsCovering reports whether this listing is for a PHP package other than
+// the port's main one.
+func (p Package) IsCovering() bool {
+	return p.Covering != nil
+}
+
+// LineagePhp is the PHP package this listing is shown for.
+func (p Package) LineagePhp() string {
+	if p.Covering != nil {
+		return *p.Covering
+	}
+	if p.PortedFrom != nil {
+		return *p.PortedFrom
+	}
+
+	return ""
+}
+
+// PortNames lists every PHP package the port ports, its main one first, as
+// its ferry.json lists them. The others appear only when the query loaded
+// them with With("also_ports").
+func (p Package) PortNames() []string {
+	if p.PortedFrom == nil {
+		return []string{}
+	}
+
+	return append([]string{*p.PortedFrom}, p.AlsoPortNames()...)
+}
+
+// AlsoPortNames lists the PHP packages the port ports besides its main one,
+// when the query loaded them with With("also_ports").
+func (p Package) AlsoPortNames() []string {
+	names := make([]string, 0, len(p.AlsoPorts))
+	for _, a := range p.AlsoPorts {
+		names = append(names, a.PhpPackage)
+	}
+
+	return names
 }
 
 // Skill is an agent skill found in a listed repository.

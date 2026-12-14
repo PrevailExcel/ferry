@@ -127,7 +127,7 @@ func importRepository(ctx context.Context, repo catalog.Repository, source model
 
 	// ferry.json is the author's own declaration, so it wins over what the
 	// README suggests...
-	declaration, err := fetchDeclaration(ctx, files)
+	declaration, alsoPorts, err := fetchDeclaration(ctx, files)
 	if err != nil {
 		return models.Package{}, err
 	}
@@ -151,7 +151,7 @@ func importRepository(ctx context.Context, repo catalog.Repository, source model
 			return models.Package{}, fmt.Errorf("updating %s: %w", manifest.Module, err)
 		}
 
-		return finishImport(ctx, existing, skills)
+		return finishImport(ctx, existing, skills, alsoPorts)
 	}
 	if !db.IsNotFound(err) {
 		return models.Package{}, err
@@ -172,11 +172,14 @@ func importRepository(ctx context.Context, repo catalog.Repository, source model
 		return models.Package{}, fmt.Errorf("listing %s: %w", manifest.Module, err)
 	}
 
-	return finishImport(ctx, pkg, skills)
+	return finishImport(ctx, pkg, skills, alsoPorts)
 }
 
-func finishImport(ctx context.Context, pkg models.Package, skills []catalog.Skill) (models.Package, error) {
+func finishImport(ctx context.Context, pkg models.Package, skills []catalog.Skill, alsoPorts []string) (models.Package, error) {
 	if err := syncSkills(ctx, pkg.ID, skills); err != nil {
+		return pkg, err
+	}
+	if err := syncAlsoPorts(ctx, pkg, alsoPorts); err != nil {
 		return pkg, err
 	}
 	if err := RefreshLineage(ctx, &pkg); err != nil {
@@ -186,24 +189,25 @@ func finishImport(ctx context.Context, pkg models.Package, skills []catalog.Skil
 	return pkg, nil
 }
 
-// fetchDeclaration reads ferry.json. A missing file clears any earlier
-// declaration; a malformed one is recorded so the package page can say why
-// it isn't shown.
-func fetchDeclaration(ctx context.Context, files *repoFiles) (db.Values, error) {
+// fetchDeclaration reads ferry.json: the columns it sets, and the PHP
+// packages its ports list names after the main one. A missing file clears
+// any earlier declaration, those included; a malformed one is recorded so
+// the package page can say why it isn't shown.
+func fetchDeclaration(ctx context.Context, files *repoFiles) (db.Values, []string, error) {
 	cleared := db.Values{"parity": nil, "missing_features": nil, "manifest_error": nil}
 
 	contents, ok, err := files.read(ctx, "ferry.json")
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if !ok || strings.TrimSpace(contents) == "" {
-		return cleared, nil
+		return cleared, nil, nil
 	}
 
 	manifest, parseErr := catalog.ParseFerryManifest(contents)
 	if parseErr != nil {
 		cleared["manifest_error"] = parseErr.Error()
-		return cleared, nil
+		return cleared, nil, nil
 	}
 
 	values := db.Values{
@@ -215,7 +219,43 @@ func fetchDeclaration(ctx context.Context, files *repoFiles) (db.Values, error) 
 		values["ported_from"] = manifest.Ports
 	}
 
-	return values, nil
+	return values, manifest.AlsoPorts, nil
+}
+
+// syncAlsoPorts records the PHP packages a port's ferry.json lists after its
+// main one, and forgets the ones it no longer lists. Each PHP original is read from
+// Packagist when Ferry doesn't have it yet, so its page exists and the
+// official check can use its GitHub owner. Packagist being unavailable
+// never fails an import: the vendor check still applies.
+func syncAlsoPorts(ctx context.Context, pkg models.Package, names []string) error {
+	rows := make([]models.AlsoPort, 0, len(names))
+	for _, name := range names {
+		phpOwner := ""
+		if php, err := EnsurePhpPackage(ctx, name, PhpPackageMaxAge); err == nil {
+			phpOwner = php.Owner()
+		}
+		rows = append(rows, models.AlsoPort{
+			PackageID:  pkg.ID,
+			PhpPackage: name,
+			Official:   catalog.IsOfficialPort(name, phpOwner, pkg.RepoOwner),
+		})
+	}
+
+	if len(rows) > 0 {
+		if _, err := model.Upsert(ctx, rows, []string{"package_id", "php_package"}, "official"); err != nil {
+			return fmt.Errorf("saving also_ports: %w", err)
+		}
+	}
+
+	stale := model.Query[models.AlsoPort]().WhereEq("package_id", pkg.ID)
+	if len(names) > 0 {
+		stale = stale.WhereNotIn("php_package", names)
+	}
+	if _, err := stale.Delete(ctx); err != nil {
+		return fmt.Errorf("removing old also_ports: %w", err)
+	}
+
+	return nil
 }
 
 func fetchRepository(ctx context.Context, repo catalog.Repository) (githubRepository, error) {

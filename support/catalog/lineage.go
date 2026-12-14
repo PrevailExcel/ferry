@@ -110,32 +110,47 @@ func ParityLabel(parity string) string {
 
 // FerryManifest is the optional ferry.json a port's author adds to the root
 // of the repository to state what it ports and how complete it is.
+//
+// "ports" names the PHP package, or lists several when one port replaces
+// more than one, such as a PDF port that covers both spatie/laravel-pdf and
+// barryvdh/laravel-dompdf. The first is the main package: Ports holds it,
+// AlsoPorts the rest, and parity and missing describe the main one.
 type FerryManifest struct {
-	Ports   string   `json:"ports"`
-	Parity  string   `json:"parity"`
-	Missing []string `json:"missing"`
+	Ports     string
+	AlsoPorts []string
+	Parity    string
+	Missing   []string
 }
 
 const (
 	maxMissing       = 30
 	maxMissingLength = 200
+	// MaxPorts caps how many PHP packages one ferry.json may list.
+	MaxPorts = 30
 )
 
 // ParseFerryManifest reads ferry.json. Anything malformed is an error, so
 // authors can see why their declaration isn't shown.
 func ParseFerryManifest(contents string) (FerryManifest, error) {
-	var raw FerryManifest
+	var raw struct {
+		Ports   json.RawMessage `json:"ports"`
+		Parity  string          `json:"parity"`
+		Missing []string        `json:"missing"`
+	}
 	if err := json.Unmarshal([]byte(contents), &raw); err != nil {
 		return FerryManifest{}, fmt.Errorf("ferry.json isn't valid JSON: %w", err)
 	}
 
+	ports, err := parsePorts(raw.Ports)
+	if err != nil {
+		return FerryManifest{}, err
+	}
 	m := FerryManifest{}
-	if raw.Ports != "" {
-		name, ok := NormalizeComposerName(raw.Ports)
-		if !ok {
-			return FerryManifest{}, fmt.Errorf("ferry.json: %q isn't a Composer package name", raw.Ports)
-		}
-		m.Ports = name
+	if len(ports) > 0 {
+		m.Ports = ports[0]
+	}
+	if len(ports) > 1 {
+		m.AlsoPorts = ports[1:]
 	}
 
 	switch parity := strings.ToLower(strings.TrimSpace(raw.Parity)); parity {
@@ -163,6 +178,42 @@ func ParseFerryManifest(contents string) (FerryManifest, error) {
 	}
 
 	return m, nil
+}
+
+// parsePorts reads "ports": one Composer name, or a list of them with the
+// main package first. Names are normalized, and blanks and repeats dropped.
+func parsePorts(raw json.RawMessage) ([]string, error) {
+	if len(raw) == 0 || string(raw) == "null" {
+		return nil, nil
+	}
+
+	var list []string
+	var one string
+	if err := json.Unmarshal(raw, &one); err == nil {
+		list = []string{one}
+	} else if err := json.Unmarshal(raw, &list); err != nil {
+		return nil, fmt.Errorf(`ferry.json: ports must be a Composer package name, such as "spatie/laravel-pdf", or a list of them`)
+	}
+
+	var names []string
+	for _, item := range list {
+		if strings.TrimSpace(item) == "" {
+			continue
+		}
+		name, ok := NormalizeComposerName(item)
+		if !ok {
+			return nil, fmt.Errorf("ferry.json: %q in ports isn't a Composer package name (vendor/package)", item)
+		}
+		if slices.Contains(names, name) {
+			continue
+		}
+		if len(names) == MaxPorts {
+			return nil, fmt.Errorf("ferry.json: ports may list at most %d packages", MaxPorts)
+		}
+		names = append(names, name)
+	}
+
+	return names, nil
 }
 
 // languageMarkers are the words authors add to a PHP package's name when

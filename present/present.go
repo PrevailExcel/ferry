@@ -31,6 +31,7 @@ type Package struct {
 	Description   string      `json:"description"`
 	Install       string      `json:"install"`
 	PortedFrom    *string     `json:"ported_from"`
+	Ports         []string    `json:"ports"`
 	Origin        string      `json:"origin"`
 	Official      bool        `json:"official"`
 	Parity        *Parity     `json:"parity"`
@@ -50,6 +51,16 @@ type Package struct {
 	URL           string      `json:"url"`
 	MarkdownURL   string      `json:"markdown_url"`
 	Skills        []Skill     `json:"skills"`
+
+	// covering is set on a PHP package's page when the port's main package
+	// is another one: it's the PHP package the listing is for.
+	covering string
+}
+
+// IsCovering reports whether the port is listed for a PHP package other
+// than its main one (the first in its ferry.json ports).
+func (p Package) IsCovering() bool {
+	return p.covering != ""
 }
 
 type Skill struct {
@@ -94,6 +105,7 @@ type Ports struct {
 	Go         []Package `json:"go"`
 	Rust       []Package `json:"rust"`
 	BuiltIn    BuiltIns  `json:"built_in"`
+	Instead    Insteads  `json:"instead"`
 	Status     string    `json:"status"`
 	Requests   int64     `json:"port_requests"`
 }
@@ -103,6 +115,34 @@ type Ports struct {
 type BuiltIns struct {
 	Go   *catalog.BuiltIn `json:"go"`
 	Rust *catalog.BuiltIn `json:"rust"`
+}
+
+// Insteads are what Ferry recommends instead of a port in each language,
+// null where it recommends nothing.
+type Insteads struct {
+	Go   *Instead `json:"go"`
+	Rust *Instead `json:"rust"`
+}
+
+// Instead is a package that does the PHP package's job another way. Advice
+// is "use_instead" in a language with no port, and "also_consider" beside
+// the ports in a language that has some.
+type Instead struct {
+	Advice  string  `json:"advice"`
+	Reason  string  `json:"reason"`
+	Package Package `json:"package"`
+}
+
+func newInstead(pick *actions.Instead, ports []models.Package, base string) *Instead {
+	if pick == nil {
+		return nil
+	}
+	advice := "use_instead"
+	if len(ports) > 0 {
+		advice = "also_consider"
+	}
+
+	return &Instead{Advice: advice, Reason: pick.Reason, Package: NewPackage(pick.Package, base)}
 }
 
 type Category struct {
@@ -124,6 +164,7 @@ func NewPackage(p models.Package, base string) Package {
 		Description:   p.Summary(),
 		Install:       p.InstallCommand(),
 		PortedFrom:    p.PortedFrom,
+		Ports:         p.PortNames(),
 		Origin:        "new",
 		Official:      p.Official,
 		OpenIssues:    p.OpenIssues,
@@ -150,6 +191,9 @@ func NewPackage(p models.Package, base string) Package {
 		}
 		php := base + p.PhpPath()
 		doc.PhpURL = &php
+	}
+	if p.Covering != nil {
+		doc.covering = *p.Covering
 	}
 	if level := p.ParityLevel(); level != "" || len(p.MissingList()) > 0 {
 		doc.Parity = &Parity{Level: level, Label: p.ParityLabel(), Missing: p.MissingList()}
@@ -192,6 +236,7 @@ func NewPorts(ports actions.Ports, base string) Ports {
 		Go:         NewPackages(ports.Go, base),
 		Rust:       NewPackages(ports.Rust, base),
 		BuiltIn:    BuiltIns{Go: ports.GoBuiltIn(), Rust: ports.RustBuiltIn()},
+		Instead:    Insteads{Go: newInstead(ports.GoInstead, ports.Go, base), Rust: newInstead(ports.RustInstead, ports.Rust, base)},
 		Status:     LineageStatus(len(ports.Go) > 0, len(ports.Rust) > 0),
 		Requests:   ports.Requests,
 	}
@@ -256,7 +301,7 @@ func LineageMarkdown(p Ports) string {
 	}
 	b.WriteString("\n\n")
 
-	section := func(framework string, ports []Package, builtIn *catalog.BuiltIn) {
+	section := func(framework string, ports []Package, builtIn *catalog.BuiltIn, instead *Instead) {
 		fmt.Fprintf(&b, "## %s\n\n", framework)
 		if builtIn != nil {
 			fmt.Fprintf(&b, "Built into %s, so no port is needed: %s.\n\n", framework, builtInLine(*builtIn))
@@ -264,9 +309,16 @@ func LineageMarkdown(p Ports) string {
 				return
 			}
 		}
+		if instead != nil && instead.Advice == "use_instead" {
+			fmt.Fprintf(&b, "Use %s instead. %s\n\n```sh\n%s\n```\n\n", insteadName(instead), instead.Reason, instead.Package.Install)
+			return
+		}
 		if len(ports) == 0 {
 			fmt.Fprintf(&b, "No %s port is listed yet.\n\n", framework)
 			return
+		}
+		if instead != nil {
+			fmt.Fprintf(&b, "Also consider %s. %s Install: `%s`\n\n", insteadName(instead), instead.Reason, instead.Package.Install)
 		}
 		for _, port := range ports {
 			fmt.Fprintf(&b, "### %s/%s\n\n", port.Owner, port.Name)
@@ -280,14 +332,19 @@ func LineageMarkdown(p Ports) string {
 			}
 		}
 	}
-	section("Laravel Go", p.Go, p.BuiltIn.Go)
-	section("Laravel Rust", p.Rust, p.BuiltIn.Rust)
+	section("Laravel Go", p.Go, p.BuiltIn.Go, p.Instead.Go)
+	section("Laravel Rust", p.Rust, p.BuiltIn.Rust, p.Instead.Rust)
 
 	if p.Requests > 0 {
 		fmt.Fprintf(&b, "%d developers have asked for a port on Ferry.\n", p.Requests)
 	}
 
 	return strings.TrimRight(b.String(), "\n") + "\n"
+}
+
+// insteadName links a recommended package's Markdown page.
+func insteadName(i *Instead) string {
+	return fmt.Sprintf("[%s/%s](%s)", i.Package.Owner, i.Package.Name, i.Package.MarkdownURL)
 }
 
 // builtInLine is a built-in feature as Markdown, without a full stop:
@@ -303,6 +360,12 @@ func builtInLine(f catalog.BuiltIn) string {
 
 func writeLineage(b *strings.Builder, p Package) {
 	fmt.Fprintf(b, "- Origin: %s\n", OriginLabel(p))
+	if p.covering != "" {
+		fmt.Fprintf(b, "- Parity: declared for %s only\n", *p.PortedFrom)
+	}
+	if len(p.Ports) > 1 {
+		fmt.Fprintf(b, "- Ports: %s (the first is its main package)\n", strings.Join(p.Ports, ", "))
+	}
 	if p.Parity != nil {
 		fmt.Fprintf(b, "- Parity with the PHP package: %s (declared by the author)\n", p.Parity.Label)
 		for _, m := range p.Parity.Missing {
@@ -317,8 +380,15 @@ func writeLineage(b *strings.Builder, p Package) {
 }
 
 // OriginLabel says whether a package is an official port, a community port
-// or built new.
+// or built new. A port listed for a package other than its main one names
+// its main package.
 func OriginLabel(p Package) string {
+	if p.covering != "" {
+		if p.Official {
+			return fmt.Sprintf("Official port of %s, published by its maintainers; its main package is %s", p.covering, *p.PortedFrom)
+		}
+		return fmt.Sprintf("Community port of %s; its main package is %s", p.covering, *p.PortedFrom)
+	}
 	switch p.Origin {
 	case "official_port":
 		return "Official port, published by the maintainers of " + *p.PortedFrom
@@ -430,6 +500,9 @@ func Summary(p Package) string {
 		line += " Official port of " + *p.PortedFrom + "."
 	case "community_port":
 		line += " Community port of " + *p.PortedFrom + "."
+	}
+	if len(p.Ports) > 1 {
+		line += " Also ports " + strings.Join(p.Ports[1:], ", ") + "."
 	}
 	if p.Install != "" && p.Kind != string(models.SkillKind) {
 		line += " Install: `" + p.Install + "`"

@@ -57,7 +57,7 @@ func PackagesIndex(r *web.Request) *web.Response {
 		Kind:       filters.Kind,
 		AgentReady: filters.AgentReady,
 		Sort:       filters.Sort,
-	}).With("category", "skills").Paginate(r, r.Page(filters.PerPage))
+	}).With("category", "skills", "also_ports").Paginate(r, r.Page(filters.PerPage))
 	if err != nil {
 		return web.Fail(err)
 	}

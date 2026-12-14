@@ -1,10 +1,12 @@
 {{template "layout" .}}
 
 {{define "content"}}
-<div class="wrap section">
-    <p class="eyebrow">The migration map</p>
-    <h1>PHP packages, across languages</h1>
-    <p class="lead">Every Laravel PHP package with a Laravel Go or Laravel Rust port, and the ports developers are waiting for. Looking for one that isn't here? Open <code>/php/vendor/package</code> for any package on Packagist.</p>
+<div class="wrap map">
+    <header class="doc-head">
+        <p class="eyebrow">The migration map</p>
+        <h1>PHP packages, across languages</h1>
+        <p class="lead">Every Laravel PHP package with a Laravel Go or Laravel Rust port, and the ports developers are waiting for. Looking for one that isn't here? Open <code>/php/vendor/package</code> for any package on Packagist.</p>
+    </header>
 
     <form class="hero-search" method="GET" action="{{route "packages.index"}}" role="search">
         <label class="sr-only" for="q">PHP package</label>
@@ -17,7 +19,7 @@
 
     {{if .Ported}}
     <div class="table-box">
-        <table class="ports">
+        <table class="ports ports-map">
             <thead>
                 <tr><th scope="col">PHP original</th><th scope="col">Laravel Go</th><th scope="col">Laravel Rust</th></tr>
             </thead>
@@ -25,8 +27,8 @@
                 {{range .Ported}}
                 <tr>
                     <td><a class="mono php-link" href="/php/{{.PhpPackage}}">{{.PhpPackage}}</a></td>
-                    <td>{{template "lineage-cell" (dict "Ports" .Go "BuiltIn" .GoBuiltIn)}}</td>
-                    <td>{{template "lineage-cell" (dict "Ports" .Rust "BuiltIn" .RustBuiltIn)}}</td>
+                    <td data-label="Go">{{template "lineage-cell" (dict "Ports" .Go "BuiltIn" .GoBuiltIn "Instead" .GoInstead)}}</td>
+                    <td data-label="Rust">{{template "lineage-cell" (dict "Ports" .Rust "BuiltIn" .RustBuiltIn "Instead" .RustInstead)}}</td>
                 </tr>
                 {{end}}
             </tbody>
@@ -59,10 +61,12 @@
 {{end}}
 
 {{define "lineage-cell"}}
+<div class="port-list">
 {{if .BuiltIn}}<a class="port" href="{{.BuiltIn.Docs}}"><span>{{.BuiltIn.Feature}}</span><span class="badge badge-built-in">Built in</span></a>{{end}}
 {{range .Ports}}
-<a class="port" href="{{.Path}}"><span>{{.RepoOwner}}/{{.RepoName}}</span>{{if .Official}}<span class="badge badge-official">Official</span>{{end}}</a>
+<a class="port" href="{{.Path}}"><span>{{.RepoOwner}}/{{.RepoName}}</span>{{if .Official}}<span class="badge badge-official">Official</span>{{end}}{{if .IsCovering}}<span class="badge badge-covers" title="Its main package is {{.PortedFrom}}">Ports this too</span>{{end}}</a>
 {{else}}
-{{if not .BuiltIn}}<span class="port port-missing"><span>Not ported yet</span></span>{{end}}
+{{if not .BuiltIn}}{{with $.Instead}}<a class="port" href="{{.Package.Path}}"><span>{{.Package.RepoOwner}}/{{.Package.RepoName}}</span><span class="badge badge-instead" title="{{.Reason}}">Use instead</span></a>{{else}}<span class="port port-missing"><span>Not ported yet</span></span>{{end}}{{end}}
 {{end}}
+</div>
 {{end}}

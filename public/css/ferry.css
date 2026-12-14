@@ -272,7 +272,7 @@ input, select, button { font: inherit; }
 
 /* Check your app */
 .hero-plan { margin: 0; color: var(--text-2); }
-.plan { max-width: 1000px; padding-top: 40px; padding-bottom: 72px; display: flex; flex-direction: column; gap: 32px; }
+.plan { padding-top: 40px; padding-bottom: 72px; display: flex; flex-direction: column; gap: 32px; }
 .plan h1 { line-height: 1.15; }
 .plan-form label { font-weight: 600; }
 .plan-form textarea { width: 100%; min-height: 220px; padding: 14px 16px; border: 1px solid #8592A3; border-radius: 8px; background: var(--surface); color: var(--ink); font-family: var(--mono); font-size: 16px; line-height: 1.5; resize: vertical; }
@@ -280,11 +280,11 @@ input, select, button { font: inherit; }
 .plan-form .plan-check { display: flex; align-items: center; gap: 10px; min-height: 44px; font-weight: 400; }
 .plan-check input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
 .plan-submit { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; }
-.plan-summary { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; align-items: start; }
+.plan-summary { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; align-items: stretch; }
 .plan-coverage { align-items: flex-start; }
 .plan-score { font-size: 18px; }
 .plan-score strong { font-family: var(--display); font-size: 30px; }
-.plan-bar { width: 100%; height: 8px; border: 0; border-radius: 4px; overflow: hidden; appearance: none; background: var(--line); color: var(--accent); }
+.plan-bar { width: 100%; height: 8px; border: 0; border-radius: 4px; overflow: hidden; -webkit-appearance: none; appearance: none; background: var(--line); color: var(--accent); }
 .plan-bar::-webkit-progress-bar { background: var(--line); }
 .plan-bar::-webkit-progress-value { background: var(--accent); }
 .plan-bar::-moz-progress-bar { background: var(--accent); }
@@ -296,7 +296,7 @@ input, select, button { font: inherit; }
 .plan-packages h2 { font-size: 24px; }
 .plan-packages p { margin: 0; }
 .plan-list { list-style: none; margin: 0; padding: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
-.plan-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 24px; padding: 18px 22px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.plan-row { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 1fr); gap: 12px 24px; padding: 18px 22px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .plan-row:last-child { border-bottom: 0; }
 .plan-choice { display: flex; gap: 10px; align-items: flex-start; font-size: 15px; }
 .plan-choice > .badge { flex: none; width: 44px; text-align: center; }
@@ -326,4 +326,45 @@ input, select, button { font: inherit; }
 .pill-active { border-color: var(--ink); background: var(--ink); color: #FFFFFF; }
 .pill-active .muted { color: #C9D2DE; }
 .hub-other { margin-top: 18px; }
-.vendor-intro { margin-bottom: 24px; }
+
+/* Migration map and vendor pages */
+.map { padding-top: 40px; padding-bottom: 72px; display: flex; flex-direction: column; gap: 28px; }
+.map .lead { max-width: 720px; }
+.map .hero-search { margin-top: 0; }
+.map > .section { padding: 8px 0 0; }
+.map > .section > h2 { margin-bottom: 8px; }
+.map > .section > p { margin: 0 0 18px; }
+h1 .mono { font-size: 0.9em; }
+.ports-map { table-layout: fixed; }
+.ports-map th:first-child { width: 34%; }
+.ports-map td { vertical-align: top; overflow-wrap: anywhere; }
+.port-list { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.port-list .port { flex-wrap: wrap; gap: 4px 8px; }
+@media (max-width: 640px) {
+  .ports-map { min-width: 0; }
+  .ports-map thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .ports-map tbody, .ports-map tr, .ports-map td { display: block; width: 100%; }
+  .ports-map tr { padding: 14px 16px; border-bottom: 1px solid #EEF1F4; }
+  .ports-map tr:last-child { border-bottom: 0; }
+  .ports-map td { padding: 4px 0; border-bottom: 0; }
+  .ports-map td:first-child { padding-bottom: 8px; font-weight: 600; }
+  .ports-map td[data-label] { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 10px; align-items: start; }
+  .ports-map td[data-label]::before { content: attr(data-label); font-size: 12px; font-weight: 600; color: var(--muted); padding-top: 2px; }
+}
+
+/* Check your app: one column of reading width for the form, full width for results */
+.plan > .doc-head, .plan-form { max-width: 880px; }
+.plan-row > .plan-name:only-child { grid-column: 1 / -1; }
+.plan-choice > div { min-width: 0; }
+
+/* Ports that cover a PHP package besides their main one (ferry.json also_ports) */
+.badge-covers { background: #EEF1F5; color: var(--text-2); border: 1px dashed #B5BECA; padding: 2px 7px; }
+.covers-note { margin: 0; }
+.also-ports { display: flex; flex-direction: column; gap: 8px; }
+.also-ports .step { margin: 0; }
+.pill-small { padding: 6px 12px; font-size: 13px; display: inline-flex; align-items: center; gap: 6px; }
+
+/* A package Ferry recommends instead of a port */
+.badge-instead { background: #E7F6EC; color: #1E6B3A; }
+.instead { border: 1px solid #BFE3CB; background: #F5FBF7; border-radius: 10px; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+.instead p { margin: 0; }

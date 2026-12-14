@@ -124,8 +124,8 @@
   "missing": ["Split payments", "Bulk transfers"]
 }</pre>
         <ul class="plain-list">
-            <li><code>ports</code>: the Composer name of the PHP package. It overrides what Ferry reads from your README.</li>
-            <li><code>parity</code>: <code>complete</code>, <code>partial</code>, or <code>early</code>.</li>
+            <li><code>ports</code>: the Composer name of the PHP package. It overrides what Ferry reads from your README. Port more than one? List them, main package first: <code>["spatie/laravel-pdf", "barryvdh/laravel-dompdf"]</code>. Your port then shows on each of their pages.</li>
+            <li><code>parity</code>: <code>complete</code>, <code>partial</code>, or <code>early</code>, for the main package.</li>
             <li><code>missing</code>: the features not ported yet, up to 30. A port with missing features can't be <code>complete</code>.</li>
         </ul>
         <p class="muted small">Ferry marks a port <strong>official</strong> on its own when its GitHub owner is the PHP package's GitHub owner or Composer vendor. Changes show up on the next daily sync, or submit the repository again to refresh it now.</p>

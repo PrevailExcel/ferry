@@ -61,7 +61,7 @@
     <span class="badge badge-{{.Short}} badge-lg">{{.Name}}</span>
     <p class="plan-score"><strong>{{.Coverage.Covered}} of {{.Total}}</strong> covered</p>
     <progress class="plan-bar plan-bar-{{.Short}}" value="{{.Coverage.Covered}}" max="{{.Total}}" aria-label="{{.Name}} coverage"></progress>
-    <p class="small muted">{{.Coverage.Official}} official, {{.Coverage.Community}} community, {{.Coverage.BuiltIn}} built in</p>
+    <p class="small muted">{{.Coverage.Official}} official, {{.Coverage.Community}} community, {{.Coverage.BuiltIn}} built in{{with .Coverage.Instead}}, {{.}} use instead{{end}}</p>
     {{with .Coverage.Missing}}
     <div>
         <p class="plan-missing-title">No port listed for</p>
@@ -83,7 +83,13 @@
         {{else if .Choice.Recommended}}
         {{$p := .Choice.Recommended}}
         <a class="plan-port" href="{{$p.URL}}">{{$p.Owner}}/{{$p.Name}}</a> {{if $p.Official}}<span class="badge badge-official">Official</span>{{else}}<span class="badge badge-community">Community</span>{{end}}
+        {{if $p.IsCovering}}<p class="small muted">Main package: {{$p.PortedFrom}}</p>{{end}}
         <p class="small muted">{{if $p.Parity}}{{$p.Parity.Label}}{{with $p.Parity.Missing}}, {{len .}} missing{{end}}{{else}}Parity not declared{{end}}. {{$p.Maintenance.Label}}.{{with .Choice.Alternatives}} {{len .}} {{if eq (len .) 1}}alternative{{else}}alternatives{{end}}.{{end}}</p>
+        {{with .Choice.Instead}}<p class="small muted">Also consider <a class="link-strong" href="{{.Package.URL}}">{{.Package.Owner}}/{{.Package.Name}}</a>.</p>{{end}}
+        {{else if .Choice.Instead}}
+        {{$i := .Choice.Instead}}
+        <a class="plan-port" href="{{$i.Package.URL}}">{{$i.Package.Owner}}/{{$i.Package.Name}}</a> <span class="badge badge-instead">Use instead</span>
+        <p class="small muted">{{$i.Reason}}</p>
         {{else}}
         <span class="muted">No port listed</span>
         {{end}}

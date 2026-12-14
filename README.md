@@ -21,6 +21,7 @@ Ferry is built for coding agents as much as for people: Laravel Go and Laravel R
 - **Ports.** A package counts as a port when its `ferry.json` says so, or its description or README links to Packagist, says "port of vendor/package", or links a title to the original's GitHub repository. Laravel's own packages are also recognised by product name, such as "port of Laravel Sanctum" or a repository called `laravel-sanctum-go`. After changing these rules, run `ferry:link-ports` to link packages already listed. Submitters can also name the PHP package, and you can set it by hand (below).
 - **Official or community.** A port is official when its GitHub owner is the PHP package's GitHub owner or Composer vendor. Ferry works this out itself; nobody can claim it.
 - **Built in.** Some PHP packages need no port because the framework does their job: Inertia, Socialite, Scout, Pennant and a few others. The list is in `support/catalog/builtin.go`. Add to it only what the framework's docs cover.
+- **Use instead.** A few PHP packages are better replaced than ported, such as dompdf, whose engine is written in PHP: Ferry points to Spatie's laravel-pdf for Go and Rust. In a language with no port it says "Use instead" and plans count the package as covered; where ports exist it shows "Also consider" beside them. The list is in `support/catalog/instead.go`, one line per PHP package, and a recommendation only shows once its package is listed. The API returns it as `instead.go` and `instead.rust`, each with `advice` (`use_instead` or `also_consider`), `reason` and `package`.
 - **Parity.** Port authors declare how complete a port is in `ferry.json` at the repository root:
 
   ```json
@@ -28,6 +29,13 @@ Ferry is built for coding agents as much as for people: Laravel Go and Laravel R
   ```
 
   `parity` is `complete`, `partial` or `early`. A malformed file is reported on the package page rather than failing the import.
+- **One port, several PHP packages.** `ports` may be a list, main package first, up to 30:
+
+  ```json
+  { "ports": ["spatie/laravel-pdf", "barryvdh/laravel-dompdf"], "parity": "partial" }
+  ```
+
+  The port shows on each package's page, in the migration map and in migration plans. `parity` and `missing` describe the main package. Ferry stores the main package in `packages.ported_from` and the rest in the `also_ports` table, synced on every import. The API gives every package a `ports` list in the same order. Official is worked out for each PHP package separately. Where a package has its own port too, Ferry lists and recommends that one first.
 - **Maintenance.** Active (activity in the last 90 days), quiet (the last year), stale, or archived, from the latest push or release.
 
 ## Check your app

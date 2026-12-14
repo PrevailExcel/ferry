@@ -1,6 +1,7 @@
 package catalog
 
 import (
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -110,6 +111,48 @@ func TestParseFerryManifest(t *testing.T) {
 	long := `{"missing":["` + strings.Repeat("x", 500) + `"]}`
 	if m, _ := ParseFerryManifest(long); len(m.Missing[0]) != 200 {
 		t.Fatalf("long item = %d", len(m.Missing[0]))
+	}
+}
+
+func TestParseFerryManifestListsSeveralPorts(t *testing.T) {
+	m, err := ParseFerryManifest(`{"ports":["spatie/laravel-pdf","Barryvdh/Laravel-Dompdf","https://packagist.org/packages/dompdf/dompdf","barryvdh/laravel-dompdf",""],"parity":"partial"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Ports != "spatie/laravel-pdf" {
+		t.Fatalf("main = %q, want the first", m.Ports)
+	}
+	if want := []string{"barryvdh/laravel-dompdf", "dompdf/dompdf"}; !reflect.DeepEqual(m.AlsoPorts, want) {
+		t.Fatalf("others = %v, want %v (normalized, without blanks or repeats)", m.AlsoPorts, want)
+	}
+
+	// One name, as a string or a list of one, means the same.
+	for _, contents := range []string{`{"ports":"laravel/horizon"}`, `{"ports":["laravel/horizon"]}`} {
+		if m, err := ParseFerryManifest(contents); err != nil || m.Ports != "laravel/horizon" || m.AlsoPorts != nil {
+			t.Fatalf("%s: %+v %v", contents, m, err)
+		}
+	}
+	if m, err := ParseFerryManifest(`{"ports":[]}`); err != nil || m.Ports != "" {
+		t.Fatalf("empty list: %+v %v", m, err)
+	}
+
+	many := make([]string, 0, MaxPorts+1)
+	for i := range MaxPorts + 1 {
+		many = append(many, fmt.Sprintf(`"socialiteproviders/provider-%d"`, i))
+	}
+	bad := []string{
+		`{"ports":["spatie/laravel-pdf","not a package"]}`,
+		`{"ports":{"main":"spatie/laravel-pdf"}}`,
+		`{"ports":42}`,
+		`{"ports":[` + strings.Join(many, ",") + `]}`,
+	}
+	for _, contents := range bad {
+		if _, err := ParseFerryManifest(contents); err == nil {
+			t.Errorf("%.80s should be rejected", contents)
+		}
+	}
+	if _, err := ParseFerryManifest(`{"ports":[` + strings.Join(many[:MaxPorts], ",") + `]}`); err != nil {
+		t.Fatalf("%d ports should be accepted: %v", MaxPorts, err)
 	}
 }
 

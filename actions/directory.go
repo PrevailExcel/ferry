@@ -1,6 +1,7 @@
 package actions
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -37,6 +38,9 @@ func SearchPackages(f PackageQuery) *model.Builder[models.Package] {
 				OrWhereLike("repo_owner", pattern, false).
 				OrWhereLike("description", pattern, false).
 				OrWhereLike("ported_from", pattern, false).
+				OrWhereHas("also_ports", func(a *model.Builder[models.AlsoPort]) *model.Builder[models.AlsoPort] {
+					return a.WhereLike("php_package", pattern, false)
+				}).
 				OrWhereHas("skills", func(s *model.Builder[models.Skill]) *model.Builder[models.Skill] {
 					return s.WhereGroup(func(g *model.Builder[models.Skill]) *model.Builder[models.Skill] {
 						return g.WhereLike("name", pattern, false).OrWhereLike("description", pattern, false)
@@ -82,11 +86,12 @@ func escapeLike(term string) string {
 	return strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(term)
 }
 
-// FindPackage loads one listed package with its category and skills.
+// FindPackage loads one listed package with its category, skills and the
+// extra PHP packages it covers.
 func FindPackage(ctx context.Context, language, owner, name string) (models.Package, error) {
 	return model.Query[models.Package]().
 		Scope(models.ListedPackages).
-		With("category", "skills").
+		With("category", "skills", "also_ports").
 		WhereEq("language", language).
 		WhereEq("repo_owner", strings.ToLower(owner)).
 		WhereEq("repo_name", strings.ToLower(name)).
@@ -98,7 +103,7 @@ func FindPackage(ctx context.Context, language, owner, name string) (models.Pack
 func FindPackageByModule(ctx context.Context, module string) (models.Package, error) {
 	return model.Query[models.Package]().
 		Scope(models.ListedPackages).
-		With("category", "skills").
+		With("category", "skills", "also_ports").
 		WhereLike("module", escapeLike(strings.TrimSpace(module)), false).
 		OrderByDesc("stars").
 		First(ctx)
@@ -126,14 +131,60 @@ func NormalizeComposerName(name string) (string, bool) {
 }
 
 // Ports is a PHP package's lineage: the original, its listed Go and Rust
-// ports (official ports first, then by stars), and how many people asked
-// for a port.
+// ports, and how many people asked for a port. Ports come official first,
+// then ports whose main PHP package this is before ports that list it after
+// their main one, then by stars.
 type Ports struct {
 	PhpPackage string
 	Original   *models.PhpPackage
 	Go         []models.Package
 	Rust       []models.Package
 	Requests   int64
+
+	// GoInstead and RustInstead are what Ferry recommends instead of a
+	// port, where a direct port isn't the best route (see
+	// catalog.FindInstead). Nil when there's no recommendation, or the
+	// recommended package isn't listed.
+	GoInstead   *Instead
+	RustInstead *Instead
+}
+
+// Instead is a listed package recommended instead of a port, and why.
+type Instead struct {
+	Package models.Package
+	Reason  string
+}
+
+// loadInstead finds the listed packages Ferry recommends instead of porting
+// this PHP package. Only PHP packages in catalog.FindInstead's list cost a
+// query.
+func (p *Ports) loadInstead(ctx context.Context) error {
+	for _, side := range []struct {
+		language catalog.Language
+		into     **Instead
+	}{{catalog.Go, &p.GoInstead}, {catalog.Rust, &p.RustInstead}} {
+		pick := catalog.FindInstead(p.PhpPackage, side.language)
+		if pick == nil || *side.into != nil {
+			continue
+		}
+		owner, name, _ := strings.Cut(pick.Repository, "/")
+		pkg, err := model.Query[models.Package]().
+			Scope(models.ListedPackages).
+			With("skills", "also_ports").
+			WhereEq("language", side.language).
+			WhereEq("repo_owner", strings.ToLower(owner)).
+			WhereEq("repo_name", strings.ToLower(name)).
+			First(ctx)
+		if db.IsNotFound(err) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		*side.into = &Instead{Package: pkg, Reason: pick.Reason}
+	}
+
+	return nil
 }
 
 // GoBuiltIn is the Laravel Go feature that does this package's job, or nil.
@@ -147,13 +198,89 @@ func (p Ports) RustBuiltIn() *catalog.BuiltIn {
 	return catalog.FindBuiltIn(p.PhpPackage, catalog.Rust)
 }
 
+func (p *Ports) add(pkg models.Package) {
+	if pkg.IsGo() {
+		p.Go = append(p.Go, pkg)
+	} else {
+		p.Rust = append(p.Rust, pkg)
+	}
+}
+
+func (p *Ports) sort() {
+	for _, list := range [][]models.Package{p.Go, p.Rust} {
+		slices.SortStableFunc(list, func(a, b models.Package) int {
+			return cmp.Or(
+				cmp.Compare(rank(b.Official), rank(a.Official)),
+				cmp.Compare(rank(a.IsCovering()), rank(b.IsCovering())),
+				cmp.Compare(b.Stars, a.Stars),
+			)
+		})
+	}
+}
+
+func rank(b bool) int {
+	if b {
+		return 1
+	}
+
+	return 0
+}
+
+// coveringPorts finds the listed ports whose ferry.json lists the given PHP
+// packages after their main one, or every such port when names is nil. Each
+// comes back as a listing of that PHP package (see models.Package.AsCovering),
+// grouped by PHP package.
+func coveringPorts(ctx context.Context, names []string) (map[string][]models.Package, error) {
+	links := model.Query[models.AlsoPort]()
+	if names != nil {
+		links = links.WhereIn("php_package", names)
+	}
+	found, err := links.OrderBy("id").Get(ctx)
+	if err != nil || len(found) == 0 {
+		return nil, err
+	}
+
+	ids := make([]int64, 0, len(found))
+	for _, link := range found {
+		if !slices.Contains(ids, link.PackageID) {
+			ids = append(ids, link.PackageID)
+		}
+	}
+	packages, err := model.Query[models.Package]().
+		Scope(models.ListedPackages).
+		With("skills", "also_ports").
+		WhereIn("id", ids).
+		Get(ctx)
+	if err != nil {
+		return nil, err
+	}
+	byID := make(map[int64]models.Package, len(packages))
+	for _, pkg := range packages {
+		byID[pkg.ID] = pkg
+	}
+
+	covering := map[string][]models.Package{}
+	for _, link := range found {
+		pkg, ok := byID[link.PackageID]
+		// Skip a hidden port, one with no main PHP package, and one whose
+		// main PHP package was since set to this one by hand, which is
+		// already listed as a port of it.
+		if !ok || pkg.PortedFrom == nil || *pkg.PortedFrom == link.PhpPackage {
+			continue
+		}
+		covering[link.PhpPackage] = append(covering[link.PhpPackage], pkg.AsCovering(link))
+	}
+
+	return covering, nil
+}
+
 // FindPorts loads a PHP package's lineage from what Ferry already knows.
 func FindPorts(ctx context.Context, phpPackage string) (Ports, error) {
 	ports := Ports{PhpPackage: phpPackage}
 
 	found, err := model.Query[models.Package]().
 		Scope(models.ListedPackages).
-		With("skills").
+		With("skills", "also_ports").
 		WhereEq("ported_from", phpPackage).
 		OrderByDesc("official").
 		OrderByDesc("stars").
@@ -161,13 +288,14 @@ func FindPorts(ctx context.Context, phpPackage string) (Ports, error) {
 	if err != nil {
 		return ports, err
 	}
-	for _, pkg := range found {
-		if pkg.IsGo() {
-			ports.Go = append(ports.Go, pkg)
-		} else {
-			ports.Rust = append(ports.Rust, pkg)
-		}
+	covering, err := coveringPorts(ctx, []string{phpPackage})
+	if err != nil {
+		return ports, err
 	}
+	for _, pkg := range append(found, covering[phpPackage]...) {
+		ports.add(pkg)
+	}
+	ports.sort()
 
 	original, err := model.Query[models.PhpPackage]().WhereEq("name", phpPackage).First(ctx)
 	if err == nil {
@@ -181,6 +309,10 @@ func FindPorts(ctx context.Context, phpPackage string) (Ports, error) {
 		return ports, err
 	}
 	ports.Requests = votes
+
+	if err := ports.loadInstead(ctx); err != nil {
+		return ports, err
+	}
 
 	return ports, nil
 }
@@ -208,6 +340,9 @@ func ResolvePhpQuery(ctx context.Context, q string) (string, bool) {
 		return name, true
 	}
 	if ported, err := model.Query[models.Package]().Scope(models.ListedPackages).WhereEq("ported_from", name).Exists(ctx); err == nil && ported {
+		return name, true
+	}
+	if covered, err := coveringPorts(ctx, []string{name}); err == nil && len(covered[name]) > 0 {
 		return name, true
 	}
 	if _, err := EnsurePhpPackage(ctx, name, PhpPackageMaxAge); err == nil {
@@ -323,11 +458,16 @@ func ResolveMigration(ctx context.Context, packages []string) (resolved []Ports,
 
 	resolved = make([]Ports, 0, len(names))
 	for _, name := range names {
-		if p, ok := byName[name]; ok {
-			resolved = append(resolved, p)
-		} else {
-			resolved = append(resolved, Ports{PhpPackage: name})
+		p, ok := byName[name]
+		if !ok {
+			// Ferry knows nothing else about it, but may still recommend
+			// something instead.
+			p = Ports{PhpPackage: name}
+			if err := p.loadInstead(ctx); err != nil {
+				return nil, nil, err
+			}
 		}
+		resolved = append(resolved, p)
 	}
 
 	return resolved, skipped, nil
@@ -338,7 +478,7 @@ func ResolveMigration(ctx context.Context, packages []string) (resolved []Ports,
 func lineage(ctx context.Context, names []string) ([]Ports, error) {
 	ported := model.Query[models.Package]().
 		Scope(models.ListedPackages).
-		With("skills").
+		With("skills", "also_ports").
 		WhereNotNull("ported_from")
 	requested := model.Query[models.PortRequest]()
 	if names != nil {
@@ -364,11 +504,23 @@ func lineage(ctx context.Context, names []string) ([]Ports, error) {
 	}
 
 	for _, pkg := range packages {
-		p := entry(*pkg.PortedFrom)
-		if pkg.IsGo() {
-			p.Go = append(p.Go, pkg)
-		} else {
-			p.Rust = append(p.Rust, pkg)
+		entry(*pkg.PortedFrom).add(pkg)
+	}
+
+	covering, err := coveringPorts(ctx, names)
+	if err != nil {
+		return nil, err
+	}
+	for name, ports := range covering {
+		p := entry(name)
+		for _, pkg := range ports {
+			p.add(pkg)
+		}
+	}
+	for _, p := range byName {
+		p.sort()
+		if err := p.loadInstead(ctx); err != nil {
+			return nil, err
 		}
 	}
 

@@ -163,6 +163,13 @@ func PackageAnswers(p models.Package) []Answer {
 		})
 	}
 
+	if len(p.AlsoPorts) > 0 {
+		answers = append(answers, Answer{
+			Question: fmt.Sprintf("What else does %s port?", p.RepoName),
+			Answer:   fmt.Sprintf("Besides %s, it ports %s.", *p.PortedFrom, strings.Join(p.AlsoPortNames(), ", ")),
+		})
+	}
+
 	m := p.Maintenance()
 	maintained := fmt.Sprintf("Ferry rates it %s", strings.ToLower(m.Label))
 	if m.Since != nil {
@@ -217,11 +224,11 @@ func LineageSchemas(ports actions.Ports, base string) []head.Schema {
 func LineageAnswers(ports actions.Ports) []Answer {
 	php := ports.PhpPackage
 	answers := []Answer{
-		languageAnswer(php, "Laravel Go", ports.Go, ports.GoBuiltIn(), ports.Requests),
-		languageAnswer(php, "Laravel Rust", ports.Rust, ports.RustBuiltIn(), ports.Requests),
+		languageAnswer(php, "Laravel Go", ports.Go, ports.GoBuiltIn(), ports.GoInstead, ports.Requests),
+		languageAnswer(php, "Laravel Rust", ports.Rust, ports.RustBuiltIn(), ports.RustInstead, ports.Requests),
 	}
 
-	if len(ports.Go)+len(ports.Rust) == 0 && ports.GoBuiltIn() == nil && ports.RustBuiltIn() == nil {
+	if len(ports.Go)+len(ports.Rust) == 0 && ports.GoBuiltIn() == nil && ports.RustBuiltIn() == nil && ports.GoInstead == nil && ports.RustInstead == nil {
 		answers = append(answers, Answer{
 			Question: fmt.Sprintf("How do I get %s ported to Go or Rust?", php),
 			Answer:   "Request a port on Ferry so package authors can see it's wanted, or port it yourself and add a ferry.json naming " + php + " so Ferry lists it here.",
@@ -314,7 +321,7 @@ func vendorOf(composerName string) string {
 	return vendor
 }
 
-func languageAnswer(php, framework string, ports []models.Package, builtIn *catalog.BuiltIn, requests int64) Answer {
+func languageAnswer(php, framework string, ports []models.Package, builtIn *catalog.BuiltIn, instead *actions.Instead, requests int64) Answer {
 	question := fmt.Sprintf("Is there a %s version of %s?", framework, php)
 	if builtIn != nil {
 		answer := fmt.Sprintf("You don't need one. %s has this built in: see %s in its docs.", framework, builtIn.Feature)
@@ -323,6 +330,10 @@ func languageAnswer(php, framework string, ports []models.Package, builtIn *cata
 		}
 
 		return Answer{Question: question, Answer: answer}
+	}
+	if len(ports) == 0 && instead != nil {
+		p := instead.Package
+		return Answer{Question: question, Answer: fmt.Sprintf("You don't need a port. Use %s/%s instead. %s Install it with %s.", p.RepoOwner, p.RepoName, instead.Reason, p.InstallCommand())}
 	}
 	if len(ports) == 0 {
 		answer := fmt.Sprintf("Not yet. Ferry lists no %s port of %s.", framework, php)
@@ -335,12 +346,22 @@ func languageAnswer(php, framework string, ports []models.Package, builtIn *cata
 
 	best := choose(NewPackages(ports, "")).Recommended
 	answer := fmt.Sprintf("Yes. %s/%s is %s, %s.", best.Owner, best.Name, articleFor(OriginLabel(*best)), strings.ToLower(best.Maintenance.Label))
+	if best.covering != "" {
+		who := "a community port"
+		if best.Official {
+			who = "an official port, published by the maintainers of " + php
+		}
+		answer = fmt.Sprintf("Yes. %s/%s ports it along with its main package, %s. It is %s, %s.", best.Owner, best.Name, *best.PortedFrom, who, strings.ToLower(best.Maintenance.Label))
+	}
 	if best.Parity != nil {
 		answer += fmt.Sprintf(" Its author declares %s.", strings.ToLower(best.Parity.Label))
 	}
 	answer += fmt.Sprintf(" Install it with %s.", best.Install)
 	if len(ports) > 1 {
 		answer += fmt.Sprintf(" Ferry lists %d %s ports in all.", len(ports), framework)
+	}
+	if instead != nil {
+		answer += fmt.Sprintf(" Also consider %s/%s. %s", instead.Package.RepoOwner, instead.Package.RepoName, instead.Reason)
 	}
 
 	return Answer{Question: question, Answer: answer}

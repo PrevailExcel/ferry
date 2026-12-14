@@ -29,7 +29,7 @@ func LLMsFull(r *web.Request) *web.Response {
 func llms(r *web.Request, full bool) *web.Response {
 	base := present.Base(r)
 
-	packages, err := actions.SearchPackages(actions.PackageQuery{Sort: "name"}).With("category", "skills").Get(r)
+	packages, err := actions.SearchPackages(actions.PackageQuery{Sort: "name"}).With("category", "skills", "also_ports").Get(r)
 	if err != nil {
 		return web.Fail(err)
 	}

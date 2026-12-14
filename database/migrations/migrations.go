@@ -13,4 +13,5 @@ var All = []db.Migration{
 	{Name: "2026_12_07_120001_create_skills_table", Run: createSkillsTable},
 	{Name: "2026_12_07_140000_create_php_packages_table", Run: createPhpPackagesTable},
 	{Name: "2026_12_07_140001_add_lineage_to_packages", Run: addLineageToPackages},
+	{Name: "2026_12_14_120000_create_also_ports_table", Run: createAlsoPortsTable},
 }

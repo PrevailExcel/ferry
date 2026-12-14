@@ -240,6 +240,9 @@ func packageDescription(p models.Package) string {
 	if p.PortedFrom != nil {
 		text += " " + p.PortKind() + " of " + *p.PortedFrom + "."
 	}
+	if names := p.AlsoPortNames(); len(names) > 0 {
+		text += " Also ports " + strings.Join(names, ", ") + "."
+	}
 	if !p.IsSkill() {
 		text += " Install: " + p.InstallCommand()
 	}

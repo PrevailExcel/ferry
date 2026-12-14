@@ -103,7 +103,9 @@ var Server = &mcp.Server{
 			Name:  "find_ports",
 			Title: "Find ports of a PHP package",
 			Description: "Check whether a PHP Composer package, such as spatie/laravel-permission, has been ported to Laravel Go or Laravel Rust. " +
-				"Returns the PHP original from Packagist, and in each language its ports, official ones first, each with its origin (official_port or community_port), declared parity and missing features, maintenance status, and install command, plus how many people have requested a port.",
+				"Returns the PHP original from Packagist, and in each language its ports, official ones first, each with its origin (official_port or community_port), declared parity and missing features, maintenance status, and install command, plus how many people have requested a port. " +
+				"A port can port several PHP packages: ports lists them all, main package first (ported_from). When ported_from isn't the package you asked about, its parity describes ported_from, not this package. " +
+				"instead.go and instead.rust name a package Ferry recommends where a direct port isn't the best route: advice use_instead means use it, also_consider means weigh it against the ports.",
 			ReadOnly:   true,
 			Idempotent: true,
 			InputSchema: object(map[string]any{
@@ -127,7 +129,8 @@ var Server = &mcp.Server{
 			Title: "Plan a migration from Laravel PHP",
 			Description: "Map a Laravel PHP app's Composer dependencies to Laravel Go or Laravel Rust in one call. " +
 				"Pass the package names from composer.json's require (and require-dev if relevant). For each one it returns the recommended port in the target language (official and maintained first, then by stars), the alternatives, and what's missing, and it summarises how much of the app can be moved with existing packages. " +
-				"Platform requirements such as php and ext-* are skipped. laravel/framework itself maps to the framework, not a package. A dependency the framework replaces, such as inertiajs/inertia-laravel, has built_in set and needs no port.",
+				"Platform requirements such as php and ext-* are skipped. laravel/framework itself maps to the framework, not a package. A dependency the framework replaces, such as inertiajs/inertia-laravel, has built_in set and needs no port. " +
+				"Where a direct port isn't the best route, instead names a package to use: with advice use_instead when there's no port, or also_consider beside the recommended port.",
 			ReadOnly:   true,
 			Idempotent: true,
 			InputSchema: object(map[string]any{
@@ -213,7 +216,7 @@ func searchPackages(ctx context.Context, args json.RawMessage) (mcp.Result, erro
 	if err != nil {
 		return mcp.Result{}, err
 	}
-	found, err := builder.With("category", "skills").Limit(limit).Get(ctx)
+	found, err := builder.With("category", "skills", "also_ports").Limit(limit).Get(ctx)
 	if err != nil {
 		return mcp.Result{}, err
 	}

@@ -61,6 +61,12 @@
             <h2>Lineage</h2>
             {{with $p.PortedFrom}}
             <p class="muted">{{if $p.Official}}An official port, published by the maintainers of <a class="link-strong" href="/php/{{.}}">{{.}}</a>.{{else}}A community port of <a class="link-strong" href="/php/{{.}}">{{.}}</a>, not published by its maintainers.{{end}}</p>
+            {{with $p.AlsoPorts}}
+            <div class="also-ports">
+                <p class="step">Also ports</p>
+                <div class="pills">{{range .}}<a class="pill pill-small mono" href="/php/{{.PhpPackage}}">{{.PhpPackage}}{{if .Official}} <span class="badge badge-official">Official</span>{{end}}</a>{{end}}</div>
+            </div>
+            {{end}}
             {{else}}
             <p class="muted">Built new for {{$p.LanguageName}}, not a port of a PHP package.</p>
             {{end}}

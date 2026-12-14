@@ -74,15 +74,19 @@ func SitemapPages(ctx context.Context) ([]SitemapPage, error) {
 		pages = append(pages, SitemapPage{Path: "/php/" + vendor})
 	}
 
-	newest := map[string]time.Time{}
 	for _, pkg := range packages {
 		pages = append(pages, SitemapPage{Path: pkg.Path(), LastMod: pkg.UpdatedAt})
-		if pkg.PortedFrom != nil && pkg.UpdatedAt.After(newest[*pkg.PortedFrom]) {
-			newest[*pkg.PortedFrom] = pkg.UpdatedAt
-		}
 	}
+	// A PHP page changes when any port on it does, including ports that
+	// list it after their main package.
 	for _, p := range lineage {
-		pages = append(pages, SitemapPage{Path: "/php/" + p.PhpPackage, LastMod: newest[p.PhpPackage]})
+		var newest time.Time
+		for _, pkg := range append(slices.Clone(p.Go), p.Rust...) {
+			if pkg.UpdatedAt.After(newest) {
+				newest = pkg.UpdatedAt
+			}
+		}
+		pages = append(pages, SitemapPage{Path: "/php/" + p.PhpPackage, LastMod: newest})
 	}
 
 	return pages, nil
