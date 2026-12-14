@@ -6,14 +6,10 @@ import (
 	"encoding/xml"
 	"net/http"
 	"strings"
-	"time"
 
-	"go.laravel.com/model"
 	"go.laravel.com/web"
 
 	"app/actions"
-	"app/handlers/home"
-	"app/models"
 	"app/present"
 	"app/services"
 )
@@ -29,53 +25,20 @@ type entry struct {
 	LastMod string `xml:"lastmod,omitempty"`
 }
 
-// Show answers /sitemap.xml: the browse pages, every listed package, every
-// category, and the page of every PHP package that has a port or a request.
+// Show answers /sitemap.xml with actions.SitemapPages, the same list
+// ferry:indexnow pings.
 func Show(r *web.Request) *web.Response {
-	packages, err := model.Query[models.Package]().Scope(models.ListedPackages).OrderBy("id").Get(r)
-	if err != nil {
-		return web.Fail(err)
-	}
-	lineage, err := actions.AllLineage(r)
-	if err != nil {
-		return web.Fail(err)
-	}
-	categories, err := home.ListedCategories(r)
+	pages, err := actions.SitemapPages(r)
 	if err != nil {
 		return web.Fail(err)
 	}
 
 	root := present.Base(r)
-	set := urlset{
-		XMLNS: "http://www.sitemaps.org/schemas/sitemap/0.9",
-		URLs: []entry{
-			{Loc: root + "/"},
-			{Loc: root + "/php"},
-			{Loc: root + "/plan"},
-			{Loc: root + "/packages"},
-			{Loc: root + "/packages?language=go"},
-			{Loc: root + "/packages?language=rust"},
-			{Loc: root + "/packages?kind=skill"},
-			{Loc: root + "/packages?origin=official"},
-			{Loc: root + "/agents"},
-		},
-	}
-	for _, c := range categories {
-		set.URLs = append(set.URLs, entry{Loc: root + "/packages?category=" + c.Slug})
-	}
-
-	newest := map[string]time.Time{}
-	for _, pkg := range packages {
-		updated := pkg.UpdatedAt
-		set.URLs = append(set.URLs, entry{Loc: root + pkg.Path(), LastMod: updated.Format("2006-01-02")})
-		if pkg.PortedFrom != nil && updated.After(newest[*pkg.PortedFrom]) {
-			newest[*pkg.PortedFrom] = updated
-		}
-	}
-	for _, p := range lineage {
-		e := entry{Loc: root + "/php/" + p.PhpPackage}
-		if t, ok := newest[p.PhpPackage]; ok {
-			e.LastMod = t.Format("2006-01-02")
+	set := urlset{XMLNS: "http://www.sitemaps.org/schemas/sitemap/0.9"}
+	for _, p := range pages {
+		e := entry{Loc: root + p.Path}
+		if !p.LastMod.IsZero() {
+			e.LastMod = p.LastMod.Format("2006-01-02")
 		}
 		set.URLs = append(set.URLs, e)
 	}

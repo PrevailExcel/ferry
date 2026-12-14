@@ -23,8 +23,8 @@
             {{block "nav" .}}
             <div class="nav-links">
                 <a href="{{route "packages.index"}}">Browse</a>
-                <a href="{{route "packages.index" "language" "go"}}">Laravel Go</a>
-                <a href="{{route "packages.index" "language" "rust"}}">Laravel Rust</a>
+                <a href="{{route "go"}}">Laravel Go</a>
+                <a href="{{route "rust"}}">Laravel Rust</a>
                 <a href="{{route "php.index"}}">Migration map</a>
                 <a href="{{route "plan.show"}}">Check your app</a>
                 <a href="{{route "agents"}}">For agents</a>
@@ -48,6 +48,8 @@
             <a href="{{route "home"}}#submit">Submit</a>
             <a href="https://github.com/PrevailExcel/ferry">GitHub</a>
             <a href="{{route "packages.index"}}">All packages</a>
+            <a href="{{route "go"}}">Laravel Go packages</a>
+            <a href="{{route "rust"}}">Laravel Rust packages</a>
             <a href="{{route "agents"}}">MCP and API</a>
             <a href="/llms.txt">llms.txt</a>
             <a class="footer-sponsor" href="https://github.com/sponsors/PrevailExcel"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg>Sponsor Ferry</a>

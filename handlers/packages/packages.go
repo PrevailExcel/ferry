@@ -50,12 +50,22 @@ type IndexPage struct {
 	Categories   []models.Category
 	CategoryName string
 	Requests     []models.PortRequest
+	Hub          *Hub
 }
 
 func Index(r *web.Request) *web.Response {
 	filters := Filters{Sort: "stars"}
 	if err := r.QueryInto(&filters); err != nil {
 		return web.Fail(err)
+	}
+
+	// A plain language, category or skills listing has its own page.
+	if path := HubPath(filters); path != "" {
+		if page := r.URL.Query().Get("page"); page != "" && page != "1" {
+			path += "?page=" + url.QueryEscape(page)
+		}
+
+		return web.Redirect(path).WithStatus(http.StatusMovedPermanently)
 	}
 
 	// Searching for a Composer name opens that PHP package's lineage.

@@ -16,6 +16,7 @@ import (
 	"app/handlers/plan"
 	"app/handlers/portrequests"
 	"app/handlers/sitemap"
+	"app/support/catalog"
 )
 
 func Web(route *routing.Router, cfg *config.Config) {
@@ -23,12 +24,19 @@ func Web(route *routing.Router, cfg *config.Config) {
 
 	route.Get("/packages", packages.Index).Name("packages.index")
 	route.Get("/packages/{language}/{owner}/{name}", packages.Show).Name("packages.show")
+	// The lists people search for by name: a language, a category in a
+	// language, and a language's agent skills. Browse redirects here.
+	route.Get("/go", packages.Language(catalog.Go)).Name("go")
+	route.Get("/rust", packages.Language(catalog.Rust)).Name("rust")
+	route.Get("/go/{category}", packages.LanguageSection(catalog.Go)).Name("go.section")
+	route.Get("/rust/{category}", packages.LanguageSection(catalog.Rust)).Name("rust.section")
 	route.Post("/packages", packages.Store).Name("packages.store").
 		Middleware(middleware.ThrottlePerHour(10).WithBucket("submissions"))
 
 	// A PHP package Ferry hasn't seen is read from Packagist, so lookups are
 	// throttled.
 	route.Get("/php", php.Index).Name("php.index")
+	route.Get("/php/{vendor}", php.Vendor).Name("php.vendor")
 	route.Get("/php/{vendor}/{name}", php.Show).Name("php.show").
 		Middleware(middleware.ThrottlePerMinute(60).WithBucket("php"))
 

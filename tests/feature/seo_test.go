@@ -51,7 +51,7 @@ func TestSearchResultsAreNotIndexed(t *testing.T) {
 	client := tests.New(t)
 
 	client.Get("/packages?q=pdf&exact=1").AssertOK().AssertSee("noindex, follow")
-	client.Get("/packages?language=go").AssertOK().AssertDontSee("noindex")
+	client.Get("/go").AssertOK().AssertDontSee("noindex")
 }
 
 func TestTheHomePageDescribesTheSite(t *testing.T) {

@@ -1,0 +1,56 @@
+{{template "layout" .}}
+
+{{define "content"}}
+<div class="wrap section">
+    <nav class="crumbs muted small" aria-label="Breadcrumb">
+        <a href="{{route "php.index"}}">PHP packages</a>
+        <span aria-hidden="true">/</span><span>{{.Vendor}}</span>
+    </nav>
+
+    <p class="eyebrow">PHP vendor</p>
+    <h1><span class="mono">{{.Vendor}}</span> packages, in Go and Rust</h1>
+    <p class="lead vendor-intro">{{if .Ported}}{{len .Ported}} {{.Vendor}} {{if eq (len .Ported) 1}}package has{{else}}packages have{{end}} a Laravel Go or Laravel Rust port. Open one to compare its ports, see which are official, and install one.{{else}}Ferry lists no Laravel Go or Laravel Rust port of a {{.Vendor}} package yet. Open <code>/php/{{.Vendor}}/package</code> for any of its packages to request a port.{{end}}</p>
+
+    {{if .Ported}}
+    <div class="table-box">
+        <table class="ports">
+            <thead>
+                <tr><th scope="col">PHP original</th><th scope="col">Laravel Go</th><th scope="col">Laravel Rust</th></tr>
+            </thead>
+            <tbody>
+                {{range .Ported}}
+                <tr>
+                    <td><a class="mono php-link" href="/php/{{.PhpPackage}}">{{.PhpPackage}}</a></td>
+                    <td>{{template "vendor-lineage-cell" (dict "Ports" .Go "BuiltIn" .GoBuiltIn)}}</td>
+                    <td>{{template "vendor-lineage-cell" (dict "Ports" .Rust "BuiltIn" .RustBuiltIn)}}</td>
+                </tr>
+                {{end}}
+            </tbody>
+        </table>
+    </div>
+    {{end}}
+
+    {{if .Wanted}}
+    <section class="section">
+        <h2>Waiting for a port</h2>
+        <p class="muted">{{.Vendor}} packages developers asked Ferry for, with no Go or Rust port yet.</p>
+        <div class="pills">
+            {{range .Wanted}}<a class="pill mono" href="/php/{{.PhpPackage}}">{{.PhpPackage}} <span class="muted">{{.Requests}}</span></a>{{end}}
+        </div>
+    </section>
+    {{end}}
+
+    <div class="section">
+        {{template "components.answers" .Answers}}
+    </div>
+</div>
+{{end}}
+
+{{define "vendor-lineage-cell"}}
+{{if .BuiltIn}}<a class="port" href="{{.BuiltIn.Docs}}"><span>{{.BuiltIn.Feature}}</span><span class="badge badge-built-in">Built in</span></a>{{end}}
+{{range .Ports}}
+<a class="port" href="{{.Path}}"><span>{{.RepoOwner}}/{{.RepoName}}</span>{{if .Official}}<span class="badge badge-official">Official</span>{{end}}</a>
+{{else}}
+{{if not .BuiltIn}}<span class="port port-missing"><span>Not ported yet</span></span>{{end}}
+{{end}}
+{{end}}

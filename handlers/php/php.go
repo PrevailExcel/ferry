@@ -4,7 +4,9 @@ package php
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
+	"strings"
 
 	"go.laravel.com/head"
 	"go.laravel.com/web"
@@ -16,6 +18,7 @@ import (
 
 type ShowPage struct {
 	Name    string
+	Vendor  string
 	Ports   actions.Ports
 	Answers []present.Answer
 }
@@ -58,7 +61,9 @@ func Show(r *web.Request) *web.Response {
 		Schemas:     present.LineageSchemas(ports, present.Base(r)),
 	})
 
-	return web.View("php.show", ShowPage{Name: name, Ports: ports, Answers: present.LineageAnswers(ports)}).WithHeader("Vary", "Accept")
+	vendor, _, _ := strings.Cut(name, "/")
+
+	return web.View("php.show", ShowPage{Name: name, Vendor: vendor, Ports: ports, Answers: present.LineageAnswers(ports)}).WithHeader("Vary", "Accept")
 }
 
 func lineageDescription(p actions.Ports) string {
@@ -77,8 +82,9 @@ func lineageDescription(p actions.Ports) string {
 }
 
 type IndexPage struct {
-	Ported []actions.Ports
-	Wanted []actions.Ports
+	Ported  []actions.Ports
+	Wanted  []actions.Ports
+	Vendors []string
 }
 
 // Index answers /php: every PHP package with a port, then the ones people
@@ -89,7 +95,7 @@ func Index(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	var page IndexPage
+	page := IndexPage{Vendors: actions.PortedVendors(all)}
 	for _, p := range all {
 		switch {
 		case len(p.Go) > 0 || len(p.Rust) > 0:
@@ -107,4 +113,79 @@ func Index(r *web.Request) *web.Response {
 	})
 
 	return web.View("php.index", page)
+}
+
+type VendorPage struct {
+	Vendor  string
+	Ported  []actions.Ports
+	Wanted  []actions.Ports
+	Answers []present.Answer
+}
+
+// Vendor answers /php/{vendor}: every package from one Composer vendor, such
+// as spatie, with its Laravel Go and Laravel Rust ports. People search for a
+// vendor and a language together ("spatie go", "spatie rust").
+func Vendor(r *web.Request) *web.Response {
+	name, ok := actions.NormalizeComposerName(r.PathValue("vendor") + "/package")
+	if !ok {
+		return web.Abort(http.StatusNotFound)
+	}
+	vendor, _, _ := strings.Cut(name, "/")
+	if path := "/php/" + vendor; r.URL.Path != path {
+		return web.Redirect(path).WithStatus(http.StatusMovedPermanently)
+	}
+
+	lineage, err := actions.VendorLineage(r, vendor)
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	page := VendorPage{Vendor: vendor, Answers: present.VendorAnswers(vendor, lineage)}
+	var goCount, rustCount int
+	for _, p := range lineage {
+		if len(p.Go)+len(p.Rust) > 0 {
+			page.Ported = append(page.Ported, p)
+		} else {
+			page.Wanted = append(page.Wanted, p)
+		}
+		if len(p.Go) > 0 {
+			goCount++
+		}
+		if len(p.Rust) > 0 {
+			rustCount++
+		}
+	}
+
+	// Any vendor name has a page, so one with no ports stays out of search
+	// indexes until it has something to show.
+	robots := ""
+	if len(page.Ported) == 0 {
+		robots = "noindex, follow"
+	}
+
+	head.Merge(r, head.Head{
+		Robots:      robots,
+		Title:       vendor + " packages in Go and Rust: Laravel Go and Laravel Rust ports",
+		Description: vendorDescription(vendor, len(page.Ported), goCount, rustCount),
+		Schemas:     present.VendorSchemas(vendor, lineage, present.Base(r)),
+	})
+
+	return web.View("php.vendor", page)
+}
+
+func vendorDescription(vendor string, ported, goCount, rustCount int) string {
+	if ported == 0 {
+		return "No Laravel Go or Laravel Rust port of a " + vendor + " package is listed yet. Request one, or build it."
+	}
+
+	return fmt.Sprintf("%s: %d with a Laravel Go port and %d with a Laravel Rust port. See which are official, how complete they are, and how to install them.",
+		plural(ported, vendor+" package has a Go or Rust port", vendor+" packages have Go or Rust ports"), goCount, rustCount)
+}
+
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return "1 " + one
+	}
+
+	return fmt.Sprintf("%d %s", n, many)
 }

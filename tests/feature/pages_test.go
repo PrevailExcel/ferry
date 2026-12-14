@@ -39,7 +39,8 @@ func TestBrowsingFiltersByLanguageAndSearch(t *testing.T) {
 	goPkg := client.Create(factories.Package)
 	rustPkg := client.Create(factories.Package.State(factories.Rust))
 
-	client.Get("/packages?language=rust").AssertOK().AssertSee(rustPkg.RepoName).AssertDontSee(goPkg.RepoName)
+	client.Get("/packages?language=rust").AssertRedirect("/rust")
+	client.Get("/rust").AssertOK().AssertSee(rustPkg.RepoName).AssertDontSee(goPkg.RepoName)
 	client.Get("/packages?q=" + url.QueryEscape(goPkg.RepoName)).AssertOK().AssertSee(goPkg.RepoName).AssertDontSee(rustPkg.RepoName)
 	client.Get("/packages?language=perl").AssertOK()
 }

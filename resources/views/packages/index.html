@@ -48,7 +48,7 @@
 
     <section class="results">
         <div class="results-head">
-            <h1>{{if .Filters.Q}}Results for “{{.Filters.Q}}”{{else if .CategoryName}}{{.CategoryName}}{{else if eq .Filters.Kind "skill"}}Agent skills{{else if eq .Filters.Agent "ready"}}Agent-ready packages{{else if eq .Filters.Language "go"}}Laravel Go packages{{else if eq .Filters.Language "rust"}}Laravel Rust packages{{else}}All packages{{end}}</h1>
+            <h1>{{if .Hub}}{{.Hub.Heading}}{{else if .Filters.Q}}Results for “{{.Filters.Q}}”{{else if .CategoryName}}{{.CategoryName}}{{else if eq .Filters.Kind "skill"}}Agent skills{{else if eq .Filters.Agent "ready"}}Agent-ready packages{{else if eq .Filters.Language "go"}}Laravel Go packages{{else if eq .Filters.Language "rust"}}Laravel Rust packages{{else}}All packages{{end}}</h1>
             <label class="sort">Sort by
                 <select name="sort">
                     <option value="stars"{{if eq .Filters.Sort "stars"}} selected{{end}}>Most stars</option>
@@ -57,6 +57,14 @@
                 </select>
             </label>
         </div>
+        {{with .Hub}}
+        <p class="hub-intro">{{.Intro}}</p>
+        {{if .Links}}
+        <nav class="pills hub-links" aria-label="Related lists">
+            {{range .Links}}<a class="pill{{if .Active}} pill-active{{end}}" href="{{.Href}}"{{if .Active}} aria-current="page"{{end}}>{{.Name}} <span class="muted">{{.Count}}</span></a>{{end}}
+        </nav>
+        {{end}}
+        {{end}}
         <p class="muted small">{{.Packages.Total}} {{if eq .Packages.Total 1}}package{{else}}packages{{end}}</p>
 
         {{range .Packages.Items}}
@@ -81,6 +89,11 @@
                 {{if .URL}}<a href="{{.URL}}"{{if .Active}} aria-current="page"{{end}}>{{.Label}}</a>{{else}}<span>{{.Label}}</span>{{end}}
             {{end}}
         </nav>
+        {{end}}
+
+        {{with .Hub}}
+        {{template "components.answers" .Answers}}
+        <p class="muted small hub-other">Moving to {{.Other.Name}} instead? <a class="link-strong" href="{{.Other.Href}}">See the same list for {{.Other.Name}}</a>.</p>
         {{end}}
     </section>
 </form>

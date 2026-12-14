@@ -3,6 +3,7 @@ package commands
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	laravel "go.laravel.com"
 	"go.laravel.com/console"
@@ -13,6 +14,7 @@ import (
 	"app/actions"
 	"app/jobs"
 	"app/models"
+	"app/services"
 	"app/support/catalog"
 )
 
@@ -25,6 +27,7 @@ var All = []laravel.Command{
 	&Hide{},
 	&Show{},
 	&PortedFrom{},
+	&IndexNow{},
 }
 
 // Import lists repositories right away, for seeding the directory by hand.
@@ -212,6 +215,61 @@ func (*PortedFrom) Run(ctx context.Context, c *console.Console) error {
 		}
 		c.Successf("%s is now shown as %s of %s.", repo.FullName(), kind, php)
 	}
+
+	return nil
+}
+
+// IndexNow pings IndexNow engines (Bing, Yandex, Naver, Seznam, Yep, and the
+// AI answers built on Bing's index) with pages that changed. New packages
+// are pinged as they're listed; run this after a deploy that adds or
+// changes pages, such as new landing pages.
+type IndexNow struct{}
+
+func (*IndexNow) Name() string { return "ferry:indexnow" }
+func (*IndexNow) Description() string {
+	return "Ping IndexNow engines with every page in the sitemap, or with the paths given"
+}
+
+func (*IndexNow) Arguments() []laravel.Argument {
+	return []laravel.Argument{{Name: "PATH", Description: "Paths such as /go or /php/spatie (default: the whole sitemap)", Many: true}}
+}
+
+// indexNowBatch is the most URLs IndexNow accepts in one request.
+const indexNowBatch = 10000
+
+func (*IndexNow) Run(ctx context.Context, c *console.Console) error {
+	svc := services.From(ctx)
+	if svc.IndexNowKey == "" {
+		return fmt.Errorf("set INDEXNOW_KEY first, and check that /indexnow.txt answers with it")
+	}
+	if !svc.Indexing {
+		return fmt.Errorf("SEARCH_INDEXING is false here, so there's nothing to ping")
+	}
+
+	paths := c.Args
+	if len(paths) == 0 {
+		pages, err := actions.SitemapPages(ctx)
+		if err != nil {
+			return err
+		}
+		for _, p := range pages {
+			paths = append(paths, p.Path)
+		}
+	}
+	for _, p := range paths {
+		if !strings.HasPrefix(p, "/") {
+			return fmt.Errorf("%s isn't a path: start it with /, such as /go", p)
+		}
+	}
+
+	for start := 0; start < len(paths); start += indexNowBatch {
+		batch := paths[start:min(start+indexNowBatch, len(paths))]
+		if err := actions.PingIndexNow(ctx, batch); err != nil {
+			return err
+		}
+	}
+
+	c.Successf("Pinged IndexNow with %d pages. Bing usually crawls them within a day; Google doesn't read IndexNow, so use Search Console for it.", len(paths))
 
 	return nil
 }

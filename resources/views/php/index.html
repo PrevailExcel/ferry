@@ -36,6 +36,16 @@
     <p class="empty">No ports listed yet.</p>
     {{end}}
 
+    {{if .Vendors}}
+    <section class="section">
+        <h2>Browse by vendor</h2>
+        <p class="muted">Every PHP vendor with at least one package ported to Laravel Go or Laravel Rust.</p>
+        <div class="pills">
+            {{range .Vendors}}<a class="pill mono" href="/php/{{.}}">{{.}}</a>{{end}}
+        </div>
+    </section>
+    {{end}}
+
     {{if .Wanted}}
     <section class="section">
         <h2>Waiting for a port</h2>

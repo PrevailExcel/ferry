@@ -5,8 +5,8 @@
 <div class="wrap show">
     <div class="show-main">
         <nav class="crumbs muted small" aria-label="Breadcrumb">
-            <a href="{{route "packages.index" "language" $p.Language}}">{{$p.LanguageName}}</a>
-            {{with $p.Category}}<span aria-hidden="true">/</span><a href="{{route "packages.index" "category" .Slug}}">{{.Name}}</a>{{end}}
+            <a href="/{{$p.Language}}">{{$p.LanguageName}}</a>
+            {{with $p.Category}}<span aria-hidden="true">/</span><a href="/{{$p.Language}}/{{.Slug}}">{{.Name}}</a>{{end}}
             <span aria-hidden="true">/</span><span>{{$p.RepoName}}</span>
         </nav>
 

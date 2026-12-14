@@ -318,3 +318,12 @@ input, select, button { font: inherit; }
   .row-meta { align-items: flex-start; flex-direction: row; gap: 12px; }
   .submit-copy h2 { font-size: 28px; }
 }
+
+/* Landing pages for a language, a category or a language's skills */
+.hub-intro { margin: 4px 0 16px; font-size: 16px; line-height: 1.6; color: var(--text-2); max-width: 720px; }
+.hub-links { gap: 8px; margin-bottom: 18px; }
+.hub-links .pill { padding: 7px 14px; font-size: 14px; }
+.pill-active { border-color: var(--ink); background: var(--ink); color: #FFFFFF; }
+.pill-active .muted { color: #C9D2DE; }
+.hub-other { margin-top: 18px; }
+.vendor-intro { margin-bottom: 24px; }

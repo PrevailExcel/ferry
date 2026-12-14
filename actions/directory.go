@@ -245,6 +245,41 @@ func AllLineage(ctx context.Context) ([]Ports, error) {
 	return lineage(ctx, nil)
 }
 
+// VendorLineage is the part of the map for one Composer vendor, such as
+// spatie: each of its PHP packages that has a listed port or a request.
+func VendorLineage(ctx context.Context, vendor string) ([]Ports, error) {
+	all, err := AllLineage(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	var mine []Ports
+	for _, p := range all {
+		if strings.HasPrefix(p.PhpPackage, vendor+"/") {
+			mine = append(mine, p)
+		}
+	}
+
+	return mine, nil
+}
+
+// PortedVendors lists, in order, the Composer vendors with at least one
+// listed port in the map, each once.
+func PortedVendors(lineage []Ports) []string {
+	seen := map[string]bool{}
+	var vendors []string
+	for _, p := range lineage {
+		vendor, _, _ := strings.Cut(p.PhpPackage, "/")
+		if seen[vendor] || len(p.Go)+len(p.Rust) == 0 {
+			continue
+		}
+		seen[vendor] = true
+		vendors = append(vendors, vendor)
+	}
+
+	return vendors
+}
+
 // MaxMigrationPackages caps how many Composer packages one migration plan
 // resolves.
 const MaxMigrationPackages = 200

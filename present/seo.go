@@ -76,15 +76,55 @@ func PackageSchemas(p models.Package, base string) []head.Schema {
 
 	crumbs := jsonld.Breadcrumbs{
 		{Name: "Ferry", URL: base + "/"},
-		{Name: p.LanguageName(), URL: base + "/packages?language=" + string(p.Language)},
+		{Name: p.LanguageName(), URL: base + "/" + string(p.Language)},
 	}
 	if p.Category != nil {
-		crumbs = append(crumbs, jsonld.Breadcrumb{Name: p.Category.Name, URL: base + "/packages?category=" + p.Category.Slug})
+		crumbs = append(crumbs, jsonld.Breadcrumb{Name: p.Category.Name, URL: base + "/" + string(p.Language) + "/" + p.Category.Slug})
 	}
 	crumbs = append(crumbs, jsonld.Breadcrumb{Name: p.RepoName, URL: base + p.Path()})
 
 	schemas := []head.Schema{code, crumbs}
 	if answers := PackageAnswers(p); len(answers) > 0 {
+		schemas = append(schemas, faq(answers))
+	}
+
+	return schemas
+}
+
+// Crumb is one step in a page's breadcrumb trail, with a path on Ferry.
+type Crumb struct {
+	Name string
+	Path string
+}
+
+// HubSchemas describe a landing page (a language, a category in a language,
+// or a language's agent skills): the trail to it, the packages it lists
+// first, and the answers it gives.
+func HubSchemas(base string, trail []Crumb, heading string, top []models.Package, answers []Answer) []head.Schema {
+	crumbs := jsonld.Breadcrumbs{{Name: "Ferry", URL: base + "/"}}
+	for _, c := range trail {
+		crumbs = append(crumbs, jsonld.Breadcrumb{Name: c.Name, URL: base + c.Path})
+	}
+
+	schemas := []head.Schema{crumbs}
+	if len(top) > 0 {
+		var items []map[string]any
+		for _, p := range top {
+			items = append(items, map[string]any{
+				"@type":    "ListItem",
+				"position": len(items) + 1,
+				"url":      base + p.Path(),
+				"name":     p.RepoOwner + "/" + p.RepoName,
+			})
+		}
+		schemas = append(schemas, jsonld.Thing{
+			"@type":           "ItemList",
+			"name":            heading,
+			"numberOfItems":   len(items),
+			"itemListElement": items,
+		})
+	}
+	if len(answers) > 0 {
 		schemas = append(schemas, faq(answers))
 	}
 
@@ -155,6 +195,7 @@ func LineageSchemas(ports actions.Ports, base string) []head.Schema {
 		jsonld.Breadcrumbs{
 			{Name: "Ferry", URL: base + "/"},
 			{Name: "Migration map", URL: base + "/php"},
+			{Name: vendorOf(ports.PhpPackage), URL: base + "/php/" + vendorOf(ports.PhpPackage)},
 			{Name: ports.PhpPackage, URL: page},
 		},
 		faq(LineageAnswers(ports)),
@@ -188,6 +229,89 @@ func LineageAnswers(ports actions.Ports) []Answer {
 	}
 
 	return answers
+}
+
+// VendorSchemas describe a Composer vendor's page: the trail to it, its PHP
+// packages that have ports, and the answers the page gives.
+func VendorSchemas(vendor string, lineage []actions.Ports, base string) []head.Schema {
+	page := base + "/php/" + vendor
+	schemas := []head.Schema{
+		jsonld.Breadcrumbs{
+			{Name: "Ferry", URL: base + "/"},
+			{Name: "Migration map", URL: base + "/php"},
+			{Name: vendor, URL: page},
+		},
+	}
+
+	var items []map[string]any
+	for _, p := range lineage {
+		if len(p.Go)+len(p.Rust) == 0 {
+			continue
+		}
+		items = append(items, map[string]any{
+			"@type":    "ListItem",
+			"position": len(items) + 1,
+			"url":      base + "/php/" + p.PhpPackage,
+			"name":     p.PhpPackage + " in Go and Rust",
+		})
+	}
+	if len(items) > 0 {
+		schemas = append(schemas, jsonld.Thing{
+			"@type":           "ItemList",
+			"name":            vendor + " packages with Laravel Go and Laravel Rust ports",
+			"numberOfItems":   len(items),
+			"itemListElement": items,
+		})
+	}
+	if answers := VendorAnswers(vendor, lineage); len(answers) > 0 {
+		schemas = append(schemas, faq(answers))
+	}
+
+	return schemas
+}
+
+// VendorAnswers are the questions a Composer vendor's page answers: which
+// of its packages have a Go or a Rust version.
+func VendorAnswers(vendor string, lineage []actions.Ports) []Answer {
+	var goPorts, rustPorts []string
+	for _, p := range lineage {
+		if len(p.Go) > 0 {
+			goPorts = append(goPorts, p.PhpPackage)
+		}
+		if len(p.Rust) > 0 {
+			rustPorts = append(rustPorts, p.PhpPackage)
+		}
+	}
+
+	return []Answer{
+		vendorAnswer(vendor, "Laravel Go", goPorts),
+		vendorAnswer(vendor, "Laravel Rust", rustPorts),
+	}
+}
+
+func vendorAnswer(vendor, framework string, ported []string) Answer {
+	question := fmt.Sprintf("Are there %s versions of %s packages?", framework, vendor)
+	switch len(ported) {
+	case 0:
+		return Answer{Question: question, Answer: fmt.Sprintf("Not yet. Ferry lists no %s port of a %s package. Request one on the package's page so authors can see it's wanted.", framework, vendor)}
+	case 1:
+		return Answer{Question: question, Answer: fmt.Sprintf("Yes, for one: %s. Its page shows the ports and how to install them.", ported[0])}
+	default:
+		shown := ported[:min(5, len(ported))]
+		list := strings.Join(shown[:len(shown)-1], ", ") + " and " + shown[len(shown)-1]
+		answer := fmt.Sprintf("Yes, for %d of them, including %s.", len(ported), list)
+		if len(ported) <= 5 {
+			answer = fmt.Sprintf("Yes, for %d of them: %s.", len(ported), list)
+		}
+
+		return Answer{Question: question, Answer: answer + " Each one's page shows the ports and how to install them."}
+	}
+}
+
+func vendorOf(composerName string) string {
+	vendor, _, _ := strings.Cut(composerName, "/")
+
+	return vendor
 }
 
 func languageAnswer(php, framework string, ports []models.Package, builtIn *catalog.BuiltIn, requests int64) Answer {

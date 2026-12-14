@@ -9,7 +9,7 @@ Ferry (ferrypkg.xyz) is a Laravel Go application: a directory of Laravel Go and 
 - `present/` — turns listings into JSON documents and Markdown, shared by the API, the MCP tools, llms.txt and `?format=md` pages, including lineage and migration plans.
 - `actions/` — importing a repository (its skills and ferry.json), reading PHP originals from Packagist, discovering new packages on crates.io and GitHub, lineage and migration plans, and the directory queries every interface shares.
 - `jobs/` — `ImportRepository`, `DiscoverPackages` (hourly), `SyncPackages` (daily).
-- `handlers/` — `home`, `packages` (browse, show, submit), `php` (lineage pages for PHP originals), `plan` (paste a composer.json), `portrequests`, `sitemap`, and `agents` (MCP endpoint, JSON API, llms.txt, the For agents page).
+- `handlers/` — `home`, `packages` (browse, show, submit, and the `/go`, `/rust`, `/{language}/{category}` and `/{language}/skills` landing pages), `php` (lineage pages for PHP originals and Composer vendors), `plan` (paste a composer.json), `portrequests`, `sitemap`, and `agents` (MCP endpoint, JSON API, llms.txt, the For agents page).
 - `commands/` — `ferry:*` console commands and the schedule.
 - `deploy/` — systemd units, cron entry, nginx site and deploy script for a VPS.
 

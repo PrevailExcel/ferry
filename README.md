@@ -78,6 +78,7 @@ Run the tests with `go test ./...`. They need a PostgreSQL database at `DATABASE
 | `ferry:show <repo>` | Lists a hidden package again |
 | `ferry:link-ports` | Links listed packages to the PHP package their name says they port |
 | `ferry:ported-from <repo> <vendor/package>` | Records which PHP package a package ports |
+| `ferry:indexnow [path...]` | Pings Bing and the other IndexNow engines with every page in the sitemap, or the paths given |
 
 ## Deploying to a VPS
 
@@ -131,9 +132,10 @@ It runs the tests, builds for Linux, uploads the binary and `public/`, migrates,
 ## Search engines and AI answers
 
 - Every package and PHP page carries JSON-LD (SoftwareSourceCode with `isBasedOn` for ports, BreadcrumbList, ItemList, FAQPage) and shows the same questions and answers as "Quick answers" on the page.
-- `/robots.txt` names the AI crawlers (GPTBot, OAI-SearchBot, ClaudeBot, PerplexityBot and others) and points at `/sitemap.xml`, which lists every package and every PHP page with a port or a request.
+- Landing pages answer the searches people make by name: `/go` and `/rust` ("laravel go packages"), `/{go|rust}/{category}` ("laravel rust mcp", "laravel go starter kit"), `/{go|rust}/skills` ("laravel rust skills"), and `/php/{vendor}` for a Composer vendor's ports ("spatie go"). Each has an intro, links to its neighbours, and Quick answers. Browse URLs that show the same list (`/packages?language=go&category=payments`) redirect to them with a 301, so each list has one address. A category with nothing in a language yet, and a vendor with no ports, is `noindex, follow`.
+- `/robots.txt` names the AI crawlers (GPTBot, OAI-SearchBot, ClaudeBot, PerplexityBot and others) and points at `/sitemap.xml`, which lists every package, every landing page with something on it, and every PHP page with a port or a request.
 - Search results and PHP pages with no port and no requests are `noindex, follow`.
-- New packages are pushed to Bing and the other IndexNow engines as soon as they're listed. Set `INDEXNOW_KEY` to turn it on.
+- New packages are pushed to Bing and the other IndexNow engines as soon as they're listed. Set `INDEXNOW_KEY` to turn it on. After a deploy that adds or changes pages, run `./app ferry:indexnow` to ping every page in the sitemap, or `./app ferry:indexnow /go /php/spatie` for just those. Google doesn't read IndexNow: submit `/sitemap.xml` in Search Console for it.
 - Package pages offer a README badge, `/badge/{language}/{owner}/{name}`, linking back to Ferry.
 - Set `SEARCH_INDEXING=false` on a staging copy to keep it out of search engines.
 

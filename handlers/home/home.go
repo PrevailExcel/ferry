@@ -9,6 +9,7 @@ import (
 	"go.laravel.com/model"
 	"go.laravel.com/web"
 
+	"app/actions"
 	"app/models"
 	"app/present"
 	"app/support/catalog"
@@ -102,17 +103,13 @@ func Show(r *web.Request) *web.Response {
 // ListedCategories returns the categories that have listed packages, with
 // their counts.
 func ListedCategories(ctx context.Context) ([]models.Category, error) {
-	categories, err := model.Query[models.Category]().
-		WithCountQuery("packages", func(q *model.Builder[models.Package]) *model.Builder[models.Package] {
-			return q.Scope(models.ListedPackages)
-		}).
-		OrderBy("position").
-		Get(ctx)
-	if err != nil {
-		return nil, err
-	}
+	return actions.ListedCategoriesIn(ctx, "")
+}
 
-	return slices.DeleteFunc(categories, func(c models.Category) bool { return c.PackagesCount == 0 }), nil
+// ListedCategoriesIn returns the categories that have listed packages in one
+// language, with their counts in that language.
+func ListedCategoriesIn(ctx context.Context, language string) ([]models.Category, error) {
+	return actions.ListedCategoriesIn(ctx, language)
 }
 
 // better prefers official ports, then stars.
