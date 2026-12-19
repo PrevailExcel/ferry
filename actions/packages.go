@@ -360,7 +360,13 @@ func fetchGitHubRelease(ctx context.Context, repo catalog.Repository) release {
 // Cargo.toml description such as "Rust port of laravel/passkeys" names the
 // PHP package as surely as a README does.
 func fetchManifest(ctx context.Context, files *repoFiles) (catalog.Manifest, string, error) {
-	if contents, ok, err := files.read(ctx, "go.mod"); err != nil {
+	// Some repositories keep the Go module in go/ alongside other languages.
+	// Only use it when the tree confirms there is no root manifest.
+	goMod := "go.mod"
+	if !files.has(goMod) && !files.has("Cargo.toml") {
+		goMod = "go/go.mod"
+	}
+	if contents, ok, err := files.read(ctx, goMod); err != nil {
 		return catalog.Manifest{}, "", err
 	} else if ok {
 		if manifest, found := catalog.ParseGoMod(contents); found {
